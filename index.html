@@ -1,1101 +1,991 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  LayoutDashboard, CheckSquare, PieChart, FileText, CheckCircle,
-  Zap, Info, Smartphone, BookOpen, Award, Save, Cloud, CloudOff,
-  Users, UserPlus, Trash2, Edit3, BarChart2, Star, Sparkles, LogOut
-} from 'lucide-react';
-
-// --- FIREBASE IMPORTS (HANYA UNTUK GOOGLE LOGIN GATEWAY) ---
-// Nota: Firebase TIDAK digunakan sebagai database. Hanya untuk sahkan Emel DELIMA.
-import { initializeApp } from 'firebase/app';
-import { getAuth, signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from 'firebase/auth';
-
-let app, auth;
-try {
-  const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
-  app = initializeApp(firebaseConfig);
-  auth = getAuth(app);
-} catch (e) {
-  console.error("Firebase init error:", e);
-}
-
-// =====================================================================
-// ⚠️ KOD GOOGLE SHEETS CIKGU:
-// =====================================================================
-const GOOGLE_SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzGFKr7dYsSzVe3_MNBVVn_pmSCPOv_MqbuIAaGWedKCLJekvJzzhBGUCJHZOKugzf7_A/exec"; 
-
-// --- DATA ASAS (DEFAULT) ---
-const DEFAULT_KELAS_INFO = {
-  '1 Ibnu Sina': 'Tahun 1',
-  '2 Al-Razi': 'Tahun 2',
-  '3 Al-Khawarizmi': 'Tahun 3',
-  '4 Al-Farabi': 'Tahun 4',
-  '5 Al-Kindi': 'Tahun 5',
-  '6 Al-Ghazali': 'Tahun 6'
-};
-
-const generateDefaultMurid = () => {
-  let muridList = [];
-  let idCounter = 1;
-  Object.keys(DEFAULT_KELAS_INFO).forEach(kelas => {
-    for(let i=1; i<=38; i++) {
-      muridList.push({
-        id: `M${idCounter}_${Date.now()}`,
-        nama: i === 1 ? `Ahmad Zaqwan bin Razi` : i === 2 ? `Nur Aisyah Humaira` : `Murid ${i} (${kelas})`,
-        kelas: kelas,
-        tahun: DEFAULT_KELAS_INFO[kelas]
-      });
-      idCounter++;
-    }
-  });
-  return muridList;
-};
-
-// --- SILIBUS DSKP SAINS KSSR ---
-const TEMA = {
-  INKUIRI: "Inkuiri Sains", 
-  HAYAT: "Sains Hayat", 
-  FIZIKAL: "Sains Fizikal", 
-  BAHAN: "Sains Bahan", 
-  BUMI: "Bumi & Angkasa", 
-  TEKNOLOGI: "Teknologi"
-};
-
-const formatTemaHeader = (tema) => {
-  if (tema.includes("Inkuiri")) return "INKUIRI";
-  if (tema.includes("Hayat")) return "HAYAT";
-  if (tema.includes("Fizikal")) return "FIZIKAL";
-  if (tema.includes("Bahan")) return "BAHAN";
-  if (tema.includes("Bumi")) return "BUMI";
-  if (tema.includes("Teknologi")) return "TEKNOLOGI";
-  return tema.split(' ')[0];
-};
-
-const STATUS_KHAS = { TH: 'Tidak Hadir', PT: 'Pengecualian', BD: 'Belum Dinilai' };
-
-// KEMAS KINI SILIBUS: Tahun 1,2,3,4,6 (6 Tema). Tahun 5 (5 Tema).
-const SILIBUS_SAINS = {
-  'Tahun 1': [
-    { id: 'T1_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Memerhati'}, {id: '1.1.2', pemerihalan: 'Berkomunikasi'}] },
-    { id: 'T1_2', tema: TEMA.INKUIRI, tajuk: '2.0 Peraturan Bilik Sains', sp: [{id: '2.1.1', pemerihalan: 'Mematuhi peraturan bilik sains'}] },
-    { id: 'T1_3', tema: TEMA.HAYAT, tajuk: '3.0 Benda Hidup & Bukan Hidup', sp: [{id: '3.1.1', pemerihalan: 'Membanding beza benda hidup'}, {id: '3.1.2', pemerihalan: 'Keperluan asas'}] },
-    { id: 'T1_4', tema: TEMA.HAYAT, tajuk: '4.0 Manusia', sp: [{id: '4.1.1', pemerihalan: 'Bahagian tubuh manusia'}, {id: '4.1.2', pemerihalan: 'Deria manusia'}] },
-    { id: 'T1_5', tema: TEMA.HAYAT, tajuk: '5.0 Haiwan', sp: [{id: '5.1.1', pemerihalan: 'Bahagian tubuh haiwan'}] },
-    { id: 'T1_6', tema: TEMA.HAYAT, tajuk: '6.0 Tumbuhan', sp: [{id: '6.1.1', pemerihalan: 'Bahagian tumbuhan'}] },
-    { id: 'T1_7', tema: TEMA.FIZIKAL, tajuk: '7.0 Magnet', sp: [{id: '7.1.1', pemerihalan: 'Bentuk & Tindakan magnet'}] },
-    { id: 'T1_8', tema: TEMA.BAHAN, tajuk: '8.0 Penyerapan', sp: [{id: '8.1.1', pemerihalan: 'Objek menyerap air'}] },
-    { id: 'T1_9', tema: TEMA.BUMI, tajuk: '9.0 Bumi', sp: [{id: '9.1.1', pemerihalan: 'Bentuk muka bumi'}, {id: '9.2.1', pemerihalan: 'Kandungan tanah'}] },
-    { id: 'T1_10', tema: TEMA.TEKNOLOGI, tajuk: '10.0 Asas Binaan', sp: [{id: '10.1.1', pemerihalan: 'Bentuk asas'}] },
-  ],
-  'Tahun 2': [
-    { id: 'T2_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Memerhati'}, {id: '1.1.2', pemerihalan: 'Berkomunikasi'}] },
-    { id: 'T2_2', tema: TEMA.INKUIRI, tajuk: '2.0 Peraturan Bilik Sains', sp: [{id: '2.1.1', pemerihalan: 'Mematuhi peraturan'}] },
-    { id: 'T2_3', tema: TEMA.HAYAT, tajuk: '3.0 Manusia', sp: [{id: '3.1.1', pemerihalan: 'Pembiakan & Tumbesaran'}] },
-    { id: 'T2_4', tema: TEMA.HAYAT, tajuk: '4.0 Haiwan', sp: [{id: '4.1.1', pemerihalan: 'Pembiakan Haiwan'}] },
-    { id: 'T2_5', tema: TEMA.HAYAT, tajuk: '5.0 Tumbuhan', sp: [{id: '5.1.1', pemerihalan: 'Tumbesaran Tumbuhan'}] },
-    { id: 'T2_6', tema: TEMA.FIZIKAL, tajuk: '6.0 Terang dan Gelap', sp: [{id: '6.1.1', pemerihalan: 'Sumber Cahaya & Bayang-bayang'}] },
-    { id: 'T2_7', tema: TEMA.FIZIKAL, tajuk: '7.0 Elektrik', sp: [{id: '7.1.1', pemerihalan: 'Litar Elektrik'}] },
-    { id: 'T2_8', tema: TEMA.BAHAN, tajuk: '8.0 Campuran', sp: [{id: '8.1.1', pemerihalan: 'Kaedah Mengasingkan Campuran'}] },
-    { id: 'T2_9', tema: TEMA.BUMI, tajuk: '9.0 Bumi', sp: [{id: '9.1.1', pemerihalan: 'Kitaran Air Semula Jadi'}] },
-    { id: 'T2_10', tema: TEMA.TEKNOLOGI, tajuk: '10.0 Teknologi', sp: [{id: '10.1.1', pemerihalan: 'Set Binaan'}] },
-  ],
-  'Tahun 3': [
-    { id: 'T3_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Memerhati'}, {id: '1.1.2', pemerihalan: 'Mengelas'}, {id: '1.1.3', pemerihalan: 'Mengukur'}] },
-    { id: 'T3_2', tema: TEMA.INKUIRI, tajuk: '2.0 Peraturan Bilik Sains', sp: [{id: '2.1.1', pemerihalan: 'Mematuhi peraturan'}] },
-    { id: 'T3_3', tema: TEMA.HAYAT, tajuk: '3.0 Manusia', sp: [{id: '3.1.1', pemerihalan: 'Jenis gigi'}, {id: '3.2.1', pemerihalan: 'Pencernaan'}] },
-    { id: 'T3_4', tema: TEMA.HAYAT, tajuk: '4.0 Haiwan', sp: [{id: '4.1.1', pemerihalan: 'Tabiat pemakanan haiwan'}] },
-    { id: 'T3_5', tema: TEMA.HAYAT, tajuk: '5.0 Tumbuhan', sp: [{id: '5.1.1', pemerihalan: 'Cara pembiakan'}] },
-    { id: 'T3_6', tema: TEMA.FIZIKAL, tajuk: '6.0 Pengukuran', sp: [{id: '6.1.1', pemerihalan: 'Luas permukaan'}, {id: '6.1.2', pemerihalan: 'Isi padu'}] },
-    { id: 'T3_7', tema: TEMA.FIZIKAL, tajuk: '7.0 Ketumpatan', sp: [{id: '7.1.1', pemerihalan: 'Timbul dan tenggelam'}] },
-    { id: 'T3_8', tema: TEMA.BAHAN, tajuk: '8.0 Asid dan Alkali', sp: [{id: '8.1.1', pemerihalan: 'Uji bahan litmus'}] },
-    { id: 'T3_9', tema: TEMA.BUMI, tajuk: '9.0 Sistem Suria', sp: [{id: '9.1.1', pemerihalan: 'Ahli sistem suria'}] },
-    { id: 'T3_10', tema: TEMA.TEKNOLOGI, tajuk: '10.0 Mesin', sp: [{id: '10.1.1', pemerihalan: 'Takal'}] },
-  ],
-  'Tahun 4': [
-    { id: 'T4_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Membuat inferens / Meramal'}] },
-    { id: 'T4_2', tema: TEMA.INKUIRI, tajuk: '2.0 Peraturan Bilik Sains', sp: [{id: '2.1.1', pemerihalan: 'Mematuhi peraturan'}] },
-    { id: 'T4_3', tema: TEMA.HAYAT, tajuk: '3.0 Manusia', sp: [{id: '3.1.1', pemerihalan: 'Organ pernafasan'}, {id: '3.2.1', pemerihalan: 'Perkumuhan'}] },
-    { id: 'T4_4', tema: TEMA.HAYAT, tajuk: '4.0 Haiwan', sp: [{id: '4.1.1', pemerihalan: 'Organ pernafasan haiwan'}, {id: '4.2.1', pemerihalan: 'Vertebrata/Invertebrata'}] },
-    { id: 'T4_5', tema: TEMA.HAYAT, tajuk: '5.0 Tumbuhan', sp: [{id: '5.1.1', pemerihalan: 'Gerak balas tumbuhan'}, {id: '5.2.1', pemerihalan: 'Fotosintesis'}] },
-    { id: 'T4_6', tema: TEMA.FIZIKAL, tajuk: '6.0 Sifat Cahaya', sp: [{id: '6.1.1', pemerihalan: 'Cahaya lurus/pantulan'}] },
-    { id: 'T4_7', tema: TEMA.FIZIKAL, tajuk: '7.0 Bunyi', sp: [{id: '7.1.1', pemerihalan: 'Bunyi dari getaran'}] },
-    { id: 'T4_8', tema: TEMA.FIZIKAL, tajuk: '8.0 Tenaga', sp: [{id: '8.1.1', pemerihalan: 'Sumber/Bentuk tenaga'}] },
-    { id: 'T4_9', tema: TEMA.BAHAN, tajuk: '9.0 Sifat Bahan', sp: [{id: '9.1.1', pemerihalan: 'Sumber asas bahan'}, {id: '9.2.1', pemerihalan: 'Sifat bahan'}] },
-    { id: 'T4_10', tema: TEMA.BUMI, tajuk: '10.0 Bumi', sp: [{id: '10.1.1', pemerihalan: 'Graviti & Putaran Bumi'}] },
-    { id: 'T4_11', tema: TEMA.TEKNOLOGI, tajuk: '11.0 Mesin', sp: [{id: '11.1.1', pemerihalan: 'Tuas'}] },
-  ],
-  'Tahun 5': [
-    { id: 'T5_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Mengeksperimen'}] },
-    { id: 'T5_3', tema: TEMA.HAYAT, tajuk: '2.0 Manusia', sp: [{id: '2.1.1', pemerihalan: 'Rangka Manusia'}, {id: '2.2.1', pemerihalan: 'Peredaran Darah'}] },
-    { id: 'T5_4', tema: TEMA.HAYAT, tajuk: '3.0 Haiwan', sp: [{id: '3.1.1', pemerihalan: 'Kemandirian Haiwan'}, {id: '3.2.1', pemerihalan: 'Rantai Makanan'}] },
-    { id: 'T5_5', tema: TEMA.HAYAT, tajuk: '4.0 Tumbuhan', sp: [{id: '4.1.1', pemerihalan: 'Kemandirian Tumbuhan'}] },
-    { id: 'T5_6', tema: TEMA.FIZIKAL, tajuk: '5.0 Elektrik', sp: [{id: '5.1.1', pemerihalan: 'Litar bersiri & selari'}] },
-    { id: 'T5_7', tema: TEMA.FIZIKAL, tajuk: '6.0 Haba', sp: [{id: '6.1.1', pemerihalan: 'Suhu dan Haba'}] },
-    { id: 'T5_8', tema: TEMA.BAHAN, tajuk: '8.0 Jirim', sp: [{id: '8.1.1', pemerihalan: 'Keadaan Jirim'}] },
-    { id: 'T5_9', tema: TEMA.BUMI, tajuk: '9.0 Fasa Bulan & Buruj', sp: [{id: '9.1.1', pemerihalan: 'Fasa Bulan'}] },
-  ],
-  'Tahun 6': [
-    { id: 'T6_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Kemahiran Proses Sains'}] },
-    { id: 'T6_3', tema: TEMA.HAYAT, tajuk: '2.0 Manusia', sp: [{id: '2.1.1', pemerihalan: 'Sistem Saraf'}] },
-    { id: 'T6_4', tema: TEMA.HAYAT, tajuk: '3.0 Mikroorganisma', sp: [{id: '3.1.1', pemerihalan: 'Proses Hidup Mikroorganisma'}] },
-    { id: 'T6_5', tema: TEMA.HAYAT, tajuk: '4.0 Interaksi Hidupan', sp: [{id: '4.1.1', pemerihalan: 'Simbiosis'}] },
-    { id: 'T6_6', tema: TEMA.HAYAT, tajuk: '5.0 Pemeliharaan', sp: [{id: '5.1.1', pemerihalan: 'Diancam kepupusan'}] },
-    { id: 'T6_7', tema: TEMA.FIZIKAL, tajuk: '6.0 Daya', sp: [{id: '6.1.1', pemerihalan: 'Kesan & Geseran'}] },
-    { id: 'T6_8', tema: TEMA.FIZIKAL, tajuk: '7.0 Kelajuan', sp: [{id: '7.1.1', pemerihalan: 'Kira Kelajuan'}] },
-    { id: 'T6_9', tema: TEMA.BAHAN, tajuk: '8.0 Pengawetan Makanan', sp: [{id: '8.1.1', pemerihalan: 'Kaedah pengawetan'}] },
-    { id: 'T6_10', tema: TEMA.BUMI, tajuk: '9.0 Gerhana', sp: [{id: '9.1.1', pemerihalan: 'Gerhana Bulan/Matahari'}] },
-    { id: 'T6_11', tema: TEMA.TEKNOLOGI, tajuk: '10.0 Mesin', sp: [{id: '10.1.1', pemerihalan: 'Mesin Kompleks'}] }
-  ]
-};
-
-const getGradeInfo = (mark) => {
-  if (mark === '' || mark === null || mark === undefined) return { grade: '-', color: 'bg-white text-gray-400' };
-  const num = parseInt(mark, 10);
-  if (isNaN(num)) return { grade: '-', color: 'bg-white text-gray-400' };
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>e-PBD Sains (Zainul Ariffin)</title>
   
-  if (num >= 80) return { grade: 'A', desc: 'Cemerlang', color: 'bg-[#4ADE80] text-gray-900 border-2 border-gray-900' };
-  if (num >= 65) return { grade: 'B', desc: 'Baik', color: 'bg-[#60A5FA] text-gray-900 border-2 border-gray-900' };
-  if (num >= 50) return { grade: 'C', desc: 'Memuaskan', color: 'bg-[#FBBF24] text-gray-900 border-2 border-gray-900' };
-  if (num >= 40) return { grade: 'D', desc: 'Minimum', color: 'bg-[#FB923C] text-gray-900 border-2 border-gray-900' };
-  return { grade: 'E', desc: 'Belum Minimum', color: 'bg-[#F87171] text-gray-900 border-2 border-gray-900' };
-};
-
-// --- KOMPONEN UTAMA ---
-export default function PBDReportApp() {
-  // Sistem Keselamatan (Auth States)
-  const [isAuthorized, setIsAuthorized] = useState(false);
-  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-  const [loginError, setLoginError] = useState('');
-  const [userEmail, setUserEmail] = useState('');
-
-  // UI States
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [showToast, setShowToast] = useState('');
-  const [syncStatus, setSyncStatus] = useState('unsynced'); 
-  const [isUrlMissing, setIsUrlMissing] = useState(false);
-
-  // Data States (Disegerakkan dengan Google Sheets)
-  const [kelasInfo, setKelasInfo] = useState(DEFAULT_KELAS_INFO);
-  const [muridList, setMuridList] = useState([]);
-  const [assessments, setAssessments] = useState({}); 
-  const [examMarks, setExamMarks] = useState({});
-
-  // Filtering States
-  const [dashboardKelas, setDashboardKelas] = useState(''); 
-  const [pukalKelas, setPukalKelas] = useState('');
-  const [pukalTajuk, setPukalTajuk] = useState('');
-  const [pukalSP, setPukalSP] = useState('');
-  const [ujianKelas, setUjianKelas] = useState('');
-  const [selectedKelasReport, setSelectedKelasReport] = useState('');
-  const [selectedMuridReport, setSelectedMuridReport] = useState('');
-  const [urusMuridKelas, setUrusMuridKelas] = useState('');
-
-  const senaraiKelas = Object.keys(kelasInfo);
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
   
-  // --- GOOGLE SIGN-IN SECURITY GATE ---
-  useEffect(() => {
-    if (!auth) {
-      setIsCheckingAuth(false);
-      return;
-    }
+  <!-- React & ReactDOM -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- FIX: Penyelesaian ralat "Cannot read properties of undefined" untuk Lucide Icons -->
+  <script>window.react = window.React;</script>
+  
+  <!-- Babel untuk membaca kod JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide-react@0.344.0/dist/umd/lucide-react.min.js"></script>
+  
+  <!-- Firebase (Compat Version untuk fail HTML) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-auth-compat.js"></script>
 
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      if (currentUser && currentUser.email) {
-        const email = currentUser.email.toLowerCase();
-        // HANYA BENARKAN EMEL DELIMA KPM (moe-dl.edu.my atau edu.my)
-        if (email.includes('moe-dl.edu.my') || email.endsWith('.edu.my') || email.includes('g-explore.edu.my')) {
-          setIsAuthorized(true);
-          setUserEmail(email);
-        } else {
-          signOut(auth);
-          setLoginError(`Akses Ditolak untuk ${email}. Sila gunakan Emel DELIMA KPM sahaja.`);
-          setIsAuthorized(false);
+  <style>
+    @media print { 
+      body { background-color: white !important; background-image: none !important; font-family: Arial, sans-serif;} 
+      header, nav, .print\:hidden { display: none !important; } 
+      main { padding: 0 !important; margin: 0 !important; max-width: 100% !important; } 
+    }
+    .pb-safe { padding-bottom: env(safe-area-inset-bottom, 16px); }
+    .hide-scrollbar::-webkit-scrollbar { display: none; } 
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  </style>
+</head>
+<body class="bg-[#FFFDF7] font-sans text-gray-900 pb-24 sm:pb-12" style="background-image: radial-gradient(#E5E7EB 1px, transparent 1px); background-size: 20px 20px;">
+  
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+    const { 
+      LayoutDashboard, CheckSquare, PieChart, FileText, CheckCircle,
+      Zap, Info, Smartphone, BookOpen, Award, Save, Cloud, CloudOff,
+      Users, UserPlus, Trash2, Edit3, BarChart2, Star, Sparkles, LogOut
+    } = window.lucideReact;
+
+    // =====================================================================
+    // ⚠️ KOD FIREBASE CIKGU (LOG MASUK EMEL DELIMA)
+    // =====================================================================
+    const firebaseConfig = {
+      apiKey: "AIzaSyB4Va5ui_ReCtRBfZKdgCa6lqmbdgMhrbI",
+      authDomain: "sistem-e-pbd-2026.firebaseapp.com",
+      projectId: "sistem-e-pbd-2026",
+      storageBucket: "sistem-e-pbd-2026.firebasestorage.app",
+      messagingSenderId: "75461466884",
+      appId: "1:75461466884:web:ae3dcff47a8ee38cc14e51"
+    };
+
+    // Memulakan Firebase
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    const auth = firebase.auth();
+
+    // =====================================================================
+    // ⚠️ KOD GOOGLE SHEETS CIKGU (PANGKALAN DATA)
+    // =====================================================================
+    const GOOGLE_SHEET_API_URL = "https://script.google.com/macros/s/AKfycbzGFKr7dYsSzVe3_MNBVVn_pmSCPOv_MqbuIAaGWedKCLJekvJzzhBGUCJHZOKugzf7_A/exec"; 
+
+    // --- DATA ASAS (DEFAULT) ---
+    const DEFAULT_KELAS_INFO = {
+      '1 Ibnu Sina': 'Tahun 1',
+      '2 Al-Razi': 'Tahun 2',
+      '3 Al-Khawarizmi': 'Tahun 3',
+      '4 Al-Farabi': 'Tahun 4',
+      '5 Al-Kindi': 'Tahun 5',
+      '6 Al-Ghazali': 'Tahun 6'
+    };
+
+    const generateDefaultMurid = () => {
+      let muridList = [];
+      let idCounter = 1;
+      Object.keys(DEFAULT_KELAS_INFO).forEach(kelas => {
+        for(let i=1; i<=38; i++) {
+          muridList.push({
+            id: `M${idCounter}_${Date.now()}`,
+            nama: i === 1 ? `Ahmad Zaqwan bin Razi` : i === 2 ? `Nur Aisyah Humaira` : `Murid ${i} (${kelas})`,
+            kelas: kelas,
+            tahun: DEFAULT_KELAS_INFO[kelas]
+          });
+          idCounter++;
         }
-      } else {
-        setIsAuthorized(false);
-      }
-      setIsCheckingAuth(false);
-    });
-    
-    return () => unsubscribe();
-  }, []);
-
-  const handleGoogleLogin = async () => {
-    if (!auth) {
-      setLoginError("Ralat Sistem: Konfigurasi Log Masuk Google tidak dijumpai.");
-      return;
-    }
-    try {
-      setLoginError('');
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
-    } catch (error) {
-      console.error(error);
-      setLoginError("Proses log masuk dibatalkan. Pastikan tetapan Pop-up dibenarkan (Allow pop-ups).");
-    }
-  };
-
-  const handleLogout = async () => {
-    if (auth) {
-      await signOut(auth);
-      setIsAuthorized(false);
-      setUserEmail('');
-    }
-  };
-
-  // --- GOOGLE SHEETS API ---
-  useEffect(() => {
-    if (!isAuthorized) return; 
-
-    if (!GOOGLE_SHEET_API_URL || GOOGLE_SHEET_API_URL === "") {
-      setIsUrlMissing(true);
-      setSyncStatus('error');
-      setMuridList(generateDefaultMurid());
-      return;
-    }
-    setSyncStatus('loading');
-    fetch(GOOGLE_SHEET_API_URL)
-      .then(res => res.json())
-      .then(data => {
-        if (data && Object.keys(data).length > 0) {
-          if (data.kelasInfo) setKelasInfo(data.kelasInfo);
-          if (data.muridList && data.muridList.length > 0) setMuridList(data.muridList);
-          else setMuridList(generateDefaultMurid());
-          if (data.assessments) setAssessments(data.assessments);
-          if (data.examMarks) setExamMarks(data.examMarks);
-        } else setMuridList(generateDefaultMurid());
-        setSyncStatus('synced');
-      })
-      .catch(err => {
-        console.error("Ralat Google Sheets:", err);
-        setSyncStatus('error');
-        setMuridList(generateDefaultMurid());
       });
-  }, [isAuthorized]);
-
-  const saveToGoogleSheets = async (newDataOverrides) => {
-    if (!GOOGLE_SHEET_API_URL || GOOGLE_SHEET_API_URL === "") return;
-    setSyncStatus('loading');
-    const payload = {
-      kelasInfo: newDataOverrides.kelasInfo || kelasInfo,
-      muridList: newDataOverrides.muridList || muridList,
-      assessments: newDataOverrides.assessments || assessments,
-      examMarks: newDataOverrides.examMarks || examMarks,
-      lastUpdated: new Date().toISOString(),
-      updatedBy: userEmail
+      return muridList;
     };
-    try {
-      await fetch(GOOGLE_SHEET_API_URL, {
-        method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-      });
-      setSyncStatus('synced');
-    } catch (error) { setSyncStatus('error'); }
-  };
 
-  const triggerToast = (msg) => {
-    setShowToast(msg);
-    setTimeout(() => setShowToast(''), 2500);
-  };
+    // --- SILIBUS DSKP SAINS KSSR ---
+    const TEMA = {
+      INKUIRI: "Inkuiri Sains", 
+      HAYAT: "Sains Hayat", 
+      FIZIKAL: "Sains Fizikal", 
+      BAHAN: "Sains Bahan", 
+      BUMI: "Bumi & Angkasa", 
+      TEKNOLOGI: "Teknologi"
+    };
 
-  // --- LOGIK DATA ---
-  const handleSaveTP = (studentId, spId, tpValue) => {
-    const newAssessments = { ...assessments, [studentId]: { ...(assessments[studentId] || {}), [spId]: tpValue } };
-    setAssessments(newAssessments); saveToGoogleSheets({ assessments: newAssessments });
-  };
+    const formatTemaHeader = (tema) => {
+      if (tema.includes("Inkuiri")) return "INKUIRI";
+      if (tema.includes("Hayat")) return "HAYAT";
+      if (tema.includes("Fizikal")) return "FIZIKAL";
+      if (tema.includes("Bahan")) return "BAHAN";
+      if (tema.includes("Bumi")) return "BUMI";
+      if (tema.includes("Teknologi")) return "TEKNOLOGI";
+      return tema.split(' ')[0];
+    };
 
-  const handleSetPukal = (muridFilteredList, spId, tpValue) => {
-    const newAssessments = { ...assessments };
-    muridFilteredList.forEach(murid => { newAssessments[murid.id] = { ...(newAssessments[murid.id] || {}), [spId]: tpValue }; });
-    setAssessments(newAssessments); saveToGoogleSheets({ assessments: newAssessments });
-    triggerToast(`🌟 TP ${tpValue} Disimpan Pukal!`);
-  };
+    const STATUS_KHAS = { TH: 'Tidak Hadir', PT: 'Pengecualian', BD: 'Belum Dinilai' };
 
-  const handleExamChange = (studentId, examType, value) => {
-    let num = value === '' ? '' : parseInt(value, 10);
-    if (value !== '' && isNaN(num)) return; 
-    if (num !== '' && num < 0) num = 0; if (num !== '' && num > 100) num = 100;
-    const newMarks = { ...examMarks, [studentId]: { ...(examMarks[studentId] || {}), [examType]: num } };
-    setExamMarks(newMarks); saveToGoogleSheets({ examMarks: newMarks });
-  };
+    const SILIBUS_SAINS = {
+      'Tahun 1': [
+        { id: 'T1_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Memerhati'}, {id: '1.1.2', pemerihalan: 'Berkomunikasi'}] },
+        { id: 'T1_2', tema: TEMA.INKUIRI, tajuk: '2.0 Peraturan Bilik Sains', sp: [{id: '2.1.1', pemerihalan: 'Mematuhi peraturan bilik sains'}] },
+        { id: 'T1_3', tema: TEMA.HAYAT, tajuk: '3.0 Benda Hidup & Bukan Hidup', sp: [{id: '3.1.1', pemerihalan: 'Membanding beza benda hidup'}, {id: '3.1.2', pemerihalan: 'Keperluan asas'}] },
+        { id: 'T1_4', tema: TEMA.HAYAT, tajuk: '4.0 Manusia', sp: [{id: '4.1.1', pemerihalan: 'Bahagian tubuh manusia'}, {id: '4.1.2', pemerihalan: 'Deria manusia'}] },
+        { id: 'T1_5', tema: TEMA.HAYAT, tajuk: '5.0 Haiwan', sp: [{id: '5.1.1', pemerihalan: 'Bahagian tubuh haiwan'}] },
+        { id: 'T1_6', tema: TEMA.HAYAT, tajuk: '6.0 Tumbuhan', sp: [{id: '6.1.1', pemerihalan: 'Bahagian tumbuhan'}] },
+        { id: 'T1_7', tema: TEMA.FIZIKAL, tajuk: '7.0 Magnet', sp: [{id: '7.1.1', pemerihalan: 'Bentuk & Tindakan magnet'}] },
+        { id: 'T1_8', tema: TEMA.BAHAN, tajuk: '8.0 Penyerapan', sp: [{id: '8.1.1', pemerihalan: 'Objek menyerap air'}] },
+        { id: 'T1_9', tema: TEMA.BUMI, tajuk: '9.0 Bumi', sp: [{id: '9.1.1', pemerihalan: 'Bentuk muka bumi'}, {id: '9.2.1', pemerihalan: 'Kandungan tanah'}] },
+        { id: 'T1_10', tema: TEMA.TEKNOLOGI, tajuk: '10.0 Asas Binaan', sp: [{id: '10.1.1', pemerihalan: 'Bentuk asas'}] },
+      ],
+      'Tahun 2': [
+        { id: 'T2_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Memerhati'}, {id: '1.1.2', pemerihalan: 'Berkomunikasi'}] },
+        { id: 'T2_2', tema: TEMA.INKUIRI, tajuk: '2.0 Peraturan Bilik Sains', sp: [{id: '2.1.1', pemerihalan: 'Mematuhi peraturan'}] },
+        { id: 'T2_3', tema: TEMA.HAYAT, tajuk: '3.0 Manusia', sp: [{id: '3.1.1', pemerihalan: 'Pembiakan & Tumbesaran'}] },
+        { id: 'T2_4', tema: TEMA.HAYAT, tajuk: '4.0 Haiwan', sp: [{id: '4.1.1', pemerihalan: 'Pembiakan Haiwan'}] },
+        { id: 'T2_5', tema: TEMA.HAYAT, tajuk: '5.0 Tumbuhan', sp: [{id: '5.1.1', pemerihalan: 'Tumbesaran Tumbuhan'}] },
+        { id: 'T2_6', tema: TEMA.FIZIKAL, tajuk: '6.0 Terang dan Gelap', sp: [{id: '6.1.1', pemerihalan: 'Sumber Cahaya & Bayang-bayang'}] },
+        { id: 'T2_7', tema: TEMA.FIZIKAL, tajuk: '7.0 Elektrik', sp: [{id: '7.1.1', pemerihalan: 'Litar Elektrik'}] },
+        { id: 'T2_8', tema: TEMA.BAHAN, tajuk: '8.0 Campuran', sp: [{id: '8.1.1', pemerihalan: 'Kaedah Mengasingkan Campuran'}] },
+        { id: 'T2_9', tema: TEMA.BUMI, tajuk: '9.0 Bumi', sp: [{id: '9.1.1', pemerihalan: 'Kitaran Air Semula Jadi'}] },
+        { id: 'T2_10', tema: TEMA.TEKNOLOGI, tajuk: '10.0 Teknologi', sp: [{id: '10.1.1', pemerihalan: 'Set Binaan'}] },
+      ],
+      'Tahun 3': [
+        { id: 'T3_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Memerhati'}, {id: '1.1.2', pemerihalan: 'Mengelas'}, {id: '1.1.3', pemerihalan: 'Mengukur'}] },
+        { id: 'T3_2', tema: TEMA.INKUIRI, tajuk: '2.0 Peraturan Bilik Sains', sp: [{id: '2.1.1', pemerihalan: 'Mematuhi peraturan'}] },
+        { id: 'T3_3', tema: TEMA.HAYAT, tajuk: '3.0 Manusia', sp: [{id: '3.1.1', pemerihalan: 'Jenis gigi'}, {id: '3.2.1', pemerihalan: 'Pencernaan'}] },
+        { id: 'T3_4', tema: TEMA.HAYAT, tajuk: '4.0 Haiwan', sp: [{id: '4.1.1', pemerihalan: 'Tabiat pemakanan haiwan'}] },
+        { id: 'T3_5', tema: TEMA.HAYAT, tajuk: '5.0 Tumbuhan', sp: [{id: '5.1.1', pemerihalan: 'Cara pembiakan'}] },
+        { id: 'T3_6', tema: TEMA.FIZIKAL, tajuk: '6.0 Pengukuran', sp: [{id: '6.1.1', pemerihalan: 'Luas permukaan'}, {id: '6.1.2', pemerihalan: 'Isi padu'}] },
+        { id: 'T3_7', tema: TEMA.FIZIKAL, tajuk: '7.0 Ketumpatan', sp: [{id: '7.1.1', pemerihalan: 'Timbul dan tenggelam'}] },
+        { id: 'T3_8', tema: TEMA.BAHAN, tajuk: '8.0 Asid dan Alkali', sp: [{id: '8.1.1', pemerihalan: 'Uji bahan litmus'}] },
+        { id: 'T3_9', tema: TEMA.BUMI, tajuk: '9.0 Sistem Suria', sp: [{id: '9.1.1', pemerihalan: 'Ahli sistem suria'}] },
+        { id: 'T3_10', tema: TEMA.TEKNOLOGI, tajuk: '10.0 Mesin', sp: [{id: '10.1.1', pemerihalan: 'Takal'}] },
+      ],
+      'Tahun 4': [
+        { id: 'T4_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Membuat inferens / Meramal'}] },
+        { id: 'T4_2', tema: TEMA.INKUIRI, tajuk: '2.0 Peraturan Bilik Sains', sp: [{id: '2.1.1', pemerihalan: 'Mematuhi peraturan'}] },
+        { id: 'T4_3', tema: TEMA.HAYAT, tajuk: '3.0 Manusia', sp: [{id: '3.1.1', pemerihalan: 'Organ pernafasan'}, {id: '3.2.1', pemerihalan: 'Perkumuhan'}] },
+        { id: 'T4_4', tema: TEMA.HAYAT, tajuk: '4.0 Haiwan', sp: [{id: '4.1.1', pemerihalan: 'Organ pernafasan haiwan'}, {id: '4.2.1', pemerihalan: 'Vertebrata/Invertebrata'}] },
+        { id: 'T4_5', tema: TEMA.HAYAT, tajuk: '5.0 Tumbuhan', sp: [{id: '5.1.1', pemerihalan: 'Gerak balas tumbuhan'}, {id: '5.2.1', pemerihalan: 'Fotosintesis'}] },
+        { id: 'T4_6', tema: TEMA.FIZIKAL, tajuk: '6.0 Sifat Cahaya', sp: [{id: '6.1.1', pemerihalan: 'Cahaya lurus/pantulan'}] },
+        { id: 'T4_7', tema: TEMA.FIZIKAL, tajuk: '7.0 Bunyi', sp: [{id: '7.1.1', pemerihalan: 'Bunyi dari getaran'}] },
+        { id: 'T4_8', tema: TEMA.FIZIKAL, tajuk: '8.0 Tenaga', sp: [{id: '8.1.1', pemerihalan: 'Sumber/Bentuk tenaga'}] },
+        { id: 'T4_9', tema: TEMA.BAHAN, tajuk: '9.0 Sifat Bahan', sp: [{id: '9.1.1', pemerihalan: 'Sumber asas bahan'}, {id: '9.2.1', pemerihalan: 'Sifat bahan'}] },
+        { id: 'T4_10', tema: TEMA.BUMI, tajuk: '10.0 Bumi', sp: [{id: '10.1.1', pemerihalan: 'Graviti & Putaran Bumi'}] },
+        { id: 'T4_11', tema: TEMA.TEKNOLOGI, tajuk: '11.0 Mesin', sp: [{id: '11.1.1', pemerihalan: 'Tuas'}] },
+      ],
+      'Tahun 5': [
+        { id: 'T5_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Mengeksperimen'}] },
+        { id: 'T5_3', tema: TEMA.HAYAT, tajuk: '2.0 Manusia', sp: [{id: '2.1.1', pemerihalan: 'Rangka Manusia'}, {id: '2.2.1', pemerihalan: 'Peredaran Darah'}] },
+        { id: 'T5_4', tema: TEMA.HAYAT, tajuk: '3.0 Haiwan', sp: [{id: '3.1.1', pemerihalan: 'Kemandirian Haiwan'}, {id: '3.2.1', pemerihalan: 'Rantai Makanan'}] },
+        { id: 'T5_5', tema: TEMA.HAYAT, tajuk: '4.0 Tumbuhan', sp: [{id: '4.1.1', pemerihalan: 'Kemandirian Tumbuhan'}] },
+        { id: 'T5_6', tema: TEMA.FIZIKAL, tajuk: '5.0 Elektrik', sp: [{id: '5.1.1', pemerihalan: 'Litar bersiri & selari'}] },
+        { id: 'T5_7', tema: TEMA.FIZIKAL, tajuk: '6.0 Haba', sp: [{id: '6.1.1', pemerihalan: 'Suhu dan Haba'}] },
+        { id: 'T5_8', tema: TEMA.BAHAN, tajuk: '8.0 Jirim', sp: [{id: '8.1.1', pemerihalan: 'Keadaan Jirim'}] },
+        { id: 'T5_9', tema: TEMA.BUMI, tajuk: '9.0 Fasa Bulan & Buruj', sp: [{id: '9.1.1', pemerihalan: 'Fasa Bulan'}] },
+      ],
+      'Tahun 6': [
+        { id: 'T6_1', tema: TEMA.INKUIRI, tajuk: '1.0 Kemahiran Saintifik', sp: [{id: '1.1.1', pemerihalan: 'Kemahiran Proses Sains'}] },
+        { id: 'T6_3', tema: TEMA.HAYAT, tajuk: '2.0 Manusia', sp: [{id: '2.1.1', pemerihalan: 'Sistem Saraf'}] },
+        { id: 'T6_4', tema: TEMA.HAYAT, tajuk: '3.0 Mikroorganisma', sp: [{id: '3.1.1', pemerihalan: 'Proses Hidup Mikroorganisma'}] },
+        { id: 'T6_5', tema: TEMA.HAYAT, tajuk: '4.0 Interaksi Hidupan', sp: [{id: '4.1.1', pemerihalan: 'Simbiosis'}] },
+        { id: 'T6_6', tema: TEMA.HAYAT, tajuk: '5.0 Pemeliharaan', sp: [{id: '5.1.1', pemerihalan: 'Diancam kepupusan'}] },
+        { id: 'T6_7', tema: TEMA.FIZIKAL, tajuk: '6.0 Daya', sp: [{id: '6.1.1', pemerihalan: 'Kesan & Geseran'}] },
+        { id: 'T6_8', tema: TEMA.FIZIKAL, tajuk: '7.0 Kelajuan', sp: [{id: '7.1.1', pemerihalan: 'Kira Kelajuan'}] },
+        { id: 'T6_9', tema: TEMA.BAHAN, tajuk: '8.0 Pengawetan Makanan', sp: [{id: '8.1.1', pemerihalan: 'Kaedah pengawetan'}] },
+        { id: 'T6_10', tema: TEMA.BUMI, tajuk: '9.0 Gerhana', sp: [{id: '9.1.1', pemerihalan: 'Gerhana Bulan/Matahari'}] },
+        { id: 'T6_11', tema: TEMA.TEKNOLOGI, tajuk: '10.0 Mesin', sp: [{id: '10.1.1', pemerihalan: 'Mesin Kompleks'}] }
+      ]
+    };
 
-  const calculateThemeTP = (studentId, tahun, temaName) => {
-    const studentData = assessments[studentId];
-    if (!studentData) return { nilai: 0, status: 'BD' };
-    const silibus = SILIBUS_SAINS[tahun] || [];
-    const tajukBawahTema = silibus.filter(t => t.tema === temaName);
-    
-    let totalScore = 0, count = 0, adaTH = false, adaPT = false;
-    tajukBawahTema.forEach(tajuk => {
-      tajuk.sp.forEach(sp => {
-        const markah = studentData[sp.id];
-        if (typeof markah === 'number') { totalScore += markah; count++; }
-        else if (markah === 'TH') adaTH = true; else if (markah === 'PT') adaPT = true;
-      });
-    });
-    if (count > 0) return { nilai: Math.round(totalScore / count), status: 'dinilai' };
-    if (adaTH) return { nilai: 0, status: 'TH' }; if (adaPT) return { nilai: 0, status: 'PT' };
-    return { nilai: 0, status: 'BD' };
-  };
-
-  const calculateOverallTP = (studentId, tahun) => {
-    const studentData = assessments[studentId];
-    if (!studentData) return { nilai: 0, status: 'BD' };
-    let totalScore = 0, count = 0, adaTH = false, adaPT = false;
-
-    (SILIBUS_SAINS[tahun] || []).forEach(tajuk => {
-      tajuk.sp.forEach(sp => {
-        const markah = studentData[sp.id];
-        if (typeof markah === 'number') { totalScore += markah; count++; }
-        else if (markah === 'TH') adaTH = true; else if (markah === 'PT') adaPT = true;
-      });
-    });
-    if (count > 0) return { nilai: Math.round(totalScore / count), status: 'dinilai' };
-    if (adaTH) return { nilai: 0, status: 'TH' }; if (adaPT) return { nilai: 0, status: 'PT' };
-    return { nilai: 0, status: 'BD' };
-  };
-
-  // KELAS WARNA BLOK (NEO-BRUTALISM)
-  const TEMA_WARNA = {
-    utama: "bg-[#FFD166]", 
-    kedua: "bg-[#4361EE]", 
-    ketiga: "bg-[#EF476F]", 
-    keempat: "bg-[#06D6A0]", 
-    putih: "bg-white",
-    gelap: "bg-gray-900 text-white",
-    bayang: "shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]",
-    bayangHover: "hover:shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-1",
-    bayangAktif: "active:shadow-[0px_0px_0px_0px_rgba(0,0,0,1)] active:translate-y-1",
-    garisan: "border-3 sm:border-4 border-gray-900"
-  };
-
-  const getTPColorBlock = (tp, isBackground = false) => {
-    const base = `font-black border-2 border-gray-900 transition-all ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangAktif}`;
-    if (typeof tp === 'string') {
-      if (tp === 'TH') return isBackground ? `${base} bg-[#EF476F] text-white` : `${base} bg-red-100 text-red-800`;
-      if (tp === 'PT') return isBackground ? `${base} bg-[#F77F00] text-white` : `${base} bg-orange-100 text-orange-800`;
-      return isBackground ? `${base} bg-gray-200 text-gray-700` : `${base} bg-white text-gray-500`;
-    }
-    if (tp >= 5) return isBackground ? `${base} bg-[#06D6A0] text-gray-900` : `${base} bg-emerald-100 text-emerald-900`;
-    if (tp >= 3) return isBackground ? `${base} bg-[#4361EE] text-white` : `${base} bg-blue-100 text-blue-900`;
-    if (tp > 0) return isBackground ? `${base} bg-[#FFD166] text-gray-900` : `${base} bg-yellow-100 text-yellow-900`;
-    return `${base} bg-white text-gray-400`;
-  };
-
-  // ==========================================
-  // RENDER PINTU GERBANG (LOGIN GATEWAY)
-  // ==========================================
-  if (isCheckingAuth) {
-    return (
-      <div className="min-h-screen bg-[#FFFDF7] flex flex-col items-center justify-center font-black text-2xl uppercase tracking-widest text-gray-900" style={{backgroundImage: 'radial-gradient(#E5E7EB 1px, transparent 1px)', backgroundSize: '20px 20px'}}>
-        <div className="animate-spin text-5xl mb-4">⚙️</div>
-        Memuatkan Sistem...
-      </div>
-    );
-  }
-
-  if (!isAuthorized) {
-    return (
-       <div className="min-h-screen bg-[#FFFDF7] flex flex-col items-center justify-center p-4" style={{backgroundImage: 'radial-gradient(#E5E7EB 1px, transparent 1px)', backgroundSize: '20px 20px'}}>
-          <div className={`bg-white ${TEMA_WARNA.garisan} rounded-3xl p-8 sm:p-12 max-w-lg w-full ${TEMA_WARNA.bayang} text-center transform hover:-translate-y-1 transition-transform`}>
-             <div className="text-6xl mb-6 animate-bounce">🔐</div>
-             <h1 className="text-3xl sm:text-4xl font-black uppercase mb-4 text-gray-900 leading-tight">ZAINUL ARIFFIN<br/>e-PBD</h1>
-             <p className="font-bold text-gray-600 mb-8 leading-relaxed">Sistem pangkalan data ini adalah <span className="bg-yellow-200 px-1 border border-gray-900">TERHAD</span> dan hanya boleh diakses menggunakan <span className="text-[#EF476F] font-black underline decoration-2 decoration-wavy underline-offset-4">Emel DELIMA KPM</span> sahaja.</p>
-             
-             {loginError && (
-               <div className={`bg-[#EF476F] text-white ${TEMA_WARNA.garisan} p-4 rounded-xl mb-6 font-black shadow-[4px_4px_0px_0px_#000] text-sm sm:text-base`}>
-                 {loginError}
-               </div>
-             )}
-
-             <button onClick={handleGoogleLogin} className={`w-full bg-[#FFD166] ${TEMA_WARNA.garisan} text-gray-900 font-black text-lg sm:text-xl py-4 px-6 rounded-2xl ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover} ${TEMA_WARNA.bayangAktif} flex items-center justify-center gap-3 uppercase tracking-wider`}>
-               <svg className="w-8 h-8 bg-white rounded-full p-1 border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000]" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
-               </svg>
-               Log Masuk Google
-             </button>
-             
-             <p className="text-[10px] text-gray-400 font-bold uppercase mt-6 tracking-widest">Data Anda Disimpan Dalam Google Sheets Peribadi</p>
-          </div>
-       </div>
-    );
-  }
-
-  // ==========================================
-  // RENDER TAB 1: DASHBOARD ANALITIK
-  // ==========================================
-  const renderDashboard = () => {
-    const students = dashboardKelas ? muridList.filter(m => m.kelas === dashboardKelas) : muridList;
-    const tpCounts = { 1:0, 2:0, 3:0, 4:0, 5:0, 6:0, BD:0 };
-    const upsaCounts = { A:0, B:0, C:0, D:0, E:0, Tiada:0 };
-    const uasaCounts = { A:0, B:0, C:0, D:0, E:0, Tiada:0 };
-    let muridDitaksirPBD = 0; let muridUjianDiisi = 0;
-
-    students.forEach(m => {
-      if (assessments[m.id]) muridDitaksirPBD++;
-      const tp = calculateOverallTP(m.id, kelasInfo[m.kelas]);
-      if (tp.status === 'dinilai') tpCounts[tp.nilai] = (tpCounts[tp.nilai] || 0) + 1; else tpCounts.BD++;
+    const getGradeInfo = (mark) => {
+      if (mark === '' || mark === null || mark === undefined) return { grade: '-', color: 'bg-white text-gray-400' };
+      const num = parseInt(mark, 10);
+      if (isNaN(num)) return { grade: '-', color: 'bg-white text-gray-400' };
       
-      const em = examMarks[m.id] || {};
-      if ((em.upsa !== '' && em.upsa !== undefined) || (em.uasa !== '' && em.uasa !== undefined)) muridUjianDiisi++;
+      if (num >= 80) return { grade: 'A', desc: 'Cemerlang', color: 'bg-[#4ADE80] text-gray-900 border-2 border-gray-900' };
+      if (num >= 65) return { grade: 'B', desc: 'Baik', color: 'bg-[#60A5FA] text-gray-900 border-2 border-gray-900' };
+      if (num >= 50) return { grade: 'C', desc: 'Memuaskan', color: 'bg-[#FBBF24] text-gray-900 border-2 border-gray-900' };
+      if (num >= 40) return { grade: 'D', desc: 'Minimum', color: 'bg-[#FB923C] text-gray-900 border-2 border-gray-900' };
+      return { grade: 'E', desc: 'Belum Minimum', color: 'bg-[#F87171] text-gray-900 border-2 border-gray-900' };
+    };
 
-      const gUpsa = getGradeInfo(em.upsa).grade;
-      if (gUpsa === '-') upsaCounts.Tiada++; else upsaCounts[gUpsa]++;
+    // --- KOMPONEN UTAMA ---
+    function PBDReportApp() {
+      const [isAuthorized, setIsAuthorized] = useState(false);
+      const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+      const [loginError, setLoginError] = useState('');
+      const [userEmail, setUserEmail] = useState('');
 
-      const gUasa = getGradeInfo(em.uasa).grade;
-      if (gUasa === '-') uasaCounts.Tiada++; else uasaCounts[gUasa]++;
-    });
+      const [activeTab, setActiveTab] = useState('dashboard');
+      const [showToast, setShowToast] = useState('');
+      const [syncStatus, setSyncStatus] = useState('unsynced'); 
+      const [isUrlMissing, setIsUrlMissing] = useState(false);
 
-    const maxTp = Math.max(...Object.values(tpCounts), 1);
-    const maxUpsa = Math.max(...Object.values(upsaCounts), 1);
-    const maxUasa = Math.max(...Object.values(uasaCounts), 1);
+      const [kelasInfo, setKelasInfo] = useState(DEFAULT_KELAS_INFO);
+      const [muridList, setMuridList] = useState([]);
+      const [assessments, setAssessments] = useState({}); 
+      const [examMarks, setExamMarks] = useState({});
 
-    const renderBlockChart = (data, title, maxVal, colorHex) => (
-      <div className={`bg-white ${TEMA_WARNA.garisan} rounded-2xl ${TEMA_WARNA.bayang} p-5 flex flex-col h-full transform transition-transform hover:-translate-y-1`}>
-        <h3 className="font-black text-gray-900 mb-4 uppercase tracking-wide border-b-4 border-gray-900 pb-2 inline-block">{title}</h3>
-        <div className="flex-1 flex items-end justify-around h-48 space-x-2">
-          {data.map((item, i) => {
-            const heightPct = maxVal === 0 ? 0 : (item.count / maxVal) * 100;
-            return (
-              <div key={i} className="flex flex-col items-center flex-1 group h-full justify-end relative">
-                <span className={`text-xs font-black mb-2 px-2 py-0.5 rounded-md border-2 border-gray-900 bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] transition-all ${item.count > 0 ? 'opacity-100 -translate-y-1' : 'opacity-0'}`}>
-                  {item.count}
-                </span>
-                <div 
-                  className={`w-full max-w-[40px] border-x-2 border-t-2 border-gray-900 rounded-t-lg transition-all duration-700 ease-out`} 
-                  style={{ height: `${heightPct}%`, minHeight: item.count > 0 ? '8px' : '0', backgroundColor: colorHex }}
-                ></div>
-                <span className="text-xs font-black text-gray-900 mt-2">{item.label}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
+      const [dashboardKelas, setDashboardKelas] = useState(''); 
+      const [pukalKelas, setPukalKelas] = useState('');
+      const [pukalTajuk, setPukalTajuk] = useState('');
+      const [pukalSP, setPukalSP] = useState('');
+      const [ujianKelas, setUjianKelas] = useState('');
+      const [selectedKelasReport, setSelectedKelasReport] = useState('');
+      const [selectedMuridReport, setSelectedMuridReport] = useState('');
+      const [urusMuridKelas, setUrusMuridKelas] = useState('');
 
-    return (
-      <div className="space-y-6 sm:space-y-8 animate-in slide-in-from-bottom-6 duration-500">
+      const senaraiKelas = Object.keys(kelasInfo);
+      
+      // --- GOOGLE SIGN-IN SECURITY GATE ---
+      useEffect(() => {
+        const unsubscribe = auth.onAuthStateChanged((currentUser) => {
+          if (currentUser && currentUser.email) {
+            const email = currentUser.email.toLowerCase();
+            // Semak domain emel
+            if (email.includes('moe-dl.edu.my') || email.endsWith('.edu.my') || email.includes('g-explore.edu.my')) {
+              setIsAuthorized(true);
+              setUserEmail(email);
+            } else {
+              auth.signOut();
+              setLoginError(`Akses Ditolak untuk ${email}. Sila gunakan Emel DELIMA KPM sahaja.`);
+              setIsAuthorized(false);
+            }
+          } else {
+            setIsAuthorized(false);
+          }
+          setIsCheckingAuth(false);
+        });
         
-        {isUrlMissing && (
-          <div className="bg-[#FFD166] border-4 border-gray-900 rounded-xl p-4 flex items-start shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
-            <Sparkles className="flex-shrink-0 mr-3 mt-0.5 text-gray-900 animate-bounce" size={28} />
-            <div>
-              <h4 className="font-black text-xl uppercase">Mod Percubaan Aktif! 🚀</h4>
-              <p className="text-sm mt-1 font-bold">Sistem berjalan dengan data demo. Masukkan <strong className="bg-white px-1">URL Web App Google Sheets</strong> di dalam fail kod untuk auto-simpan ke akaun Cikgu.</p>
-            </div>
+        return () => unsubscribe();
+      }, []);
+
+      const handleGoogleLogin = async () => {
+        try {
+          setLoginError('');
+          const provider = new firebase.auth.GoogleAuthProvider();
+          await auth.signInWithPopup(provider);
+        } catch (error) {
+          console.error(error);
+          setLoginError("Proses log masuk dibatalkan atau ralat berlaku.");
+        }
+      };
+
+      const handleLogout = async () => {
+        await auth.signOut();
+        setIsAuthorized(false);
+        setUserEmail('');
+      };
+
+      // --- GOOGLE SHEETS API ---
+      useEffect(() => {
+        if (!isAuthorized) return; 
+
+        if (!GOOGLE_SHEET_API_URL || GOOGLE_SHEET_API_URL === "") {
+          setIsUrlMissing(true);
+          setSyncStatus('error');
+          setMuridList(generateDefaultMurid());
+          return;
+        }
+        setSyncStatus('loading');
+        fetch(GOOGLE_SHEET_API_URL)
+          .then(res => res.json())
+          .then(data => {
+            if (data && Object.keys(data).length > 0) {
+              if (data.kelasInfo) setKelasInfo(data.kelasInfo);
+              if (data.muridList && data.muridList.length > 0) setMuridList(data.muridList);
+              else setMuridList(generateDefaultMurid());
+              if (data.assessments) setAssessments(data.assessments);
+              if (data.examMarks) setExamMarks(data.examMarks);
+            } else setMuridList(generateDefaultMurid());
+            setSyncStatus('synced');
+          })
+          .catch(err => {
+            console.error("Ralat Google Sheets:", err);
+            setSyncStatus('error');
+            setMuridList(generateDefaultMurid());
+          });
+      }, [isAuthorized]);
+
+      const saveToGoogleSheets = async (newDataOverrides) => {
+        if (!GOOGLE_SHEET_API_URL || GOOGLE_SHEET_API_URL === "") return;
+        setSyncStatus('loading');
+        const payload = {
+          kelasInfo: newDataOverrides.kelasInfo || kelasInfo,
+          muridList: newDataOverrides.muridList || muridList,
+          assessments: newDataOverrides.assessments || assessments,
+          examMarks: newDataOverrides.examMarks || examMarks,
+          lastUpdated: new Date().toISOString(),
+          updatedBy: userEmail
+        };
+        try {
+          await fetch(GOOGLE_SHEET_API_URL, {
+            method: 'POST', body: JSON.stringify(payload), headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+          });
+          setSyncStatus('synced');
+        } catch (error) { setSyncStatus('error'); }
+      };
+
+      const triggerToast = (msg) => {
+        setShowToast(msg);
+        setTimeout(() => setShowToast(''), 2500);
+      };
+
+      const handleSaveTP = (studentId, spId, tpValue) => {
+        const newAssessments = { ...assessments, [studentId]: { ...(assessments[studentId] || {}), [spId]: tpValue } };
+        setAssessments(newAssessments); saveToGoogleSheets({ assessments: newAssessments });
+      };
+
+      const handleSetPukal = (muridFilteredList, spId, tpValue) => {
+        const newAssessments = { ...assessments };
+        muridFilteredList.forEach(murid => { newAssessments[murid.id] = { ...(newAssessments[murid.id] || {}), [spId]: tpValue }; });
+        setAssessments(newAssessments); saveToGoogleSheets({ assessments: newAssessments });
+        triggerToast(`🌟 TP ${tpValue} Disimpan Pukal!`);
+      };
+
+      const handleExamChange = (studentId, examType, value) => {
+        let num = value === '' ? '' : parseInt(value, 10);
+        if (value !== '' && isNaN(num)) return; 
+        if (num !== '' && num < 0) num = 0; if (num !== '' && num > 100) num = 100;
+        const newMarks = { ...examMarks, [studentId]: { ...(examMarks[studentId] || {}), [examType]: num } };
+        setExamMarks(newMarks); saveToGoogleSheets({ examMarks: newMarks });
+      };
+
+      const calculateThemeTP = (studentId, tahun, temaName) => {
+        const studentData = assessments[studentId];
+        if (!studentData) return { nilai: 0, status: 'BD' };
+        const silibus = SILIBUS_SAINS[tahun] || [];
+        const tajukBawahTema = silibus.filter(t => t.tema === temaName);
+        
+        let totalScore = 0, count = 0, adaTH = false, adaPT = false;
+        tajukBawahTema.forEach(tajuk => {
+          tajuk.sp.forEach(sp => {
+            const markah = studentData[sp.id];
+            if (typeof markah === 'number') { totalScore += markah; count++; }
+            else if (markah === 'TH') adaTH = true; else if (markah === 'PT') adaPT = true;
+          });
+        });
+        if (count > 0) return { nilai: Math.round(totalScore / count), status: 'dinilai' };
+        if (adaTH) return { nilai: 0, status: 'TH' }; if (adaPT) return { nilai: 0, status: 'PT' };
+        return { nilai: 0, status: 'BD' };
+      };
+
+      const calculateOverallTP = (studentId, tahun) => {
+        const studentData = assessments[studentId];
+        if (!studentData) return { nilai: 0, status: 'BD' };
+        let totalScore = 0, count = 0, adaTH = false, adaPT = false;
+
+        (SILIBUS_SAINS[tahun] || []).forEach(tajuk => {
+          tajuk.sp.forEach(sp => {
+            const markah = studentData[sp.id];
+            if (typeof markah === 'number') { totalScore += markah; count++; }
+            else if (markah === 'TH') adaTH = true; else if (markah === 'PT') adaPT = true;
+          });
+        });
+        if (count > 0) return { nilai: Math.round(totalScore / count), status: 'dinilai' };
+        if (adaTH) return { nilai: 0, status: 'TH' }; if (adaPT) return { nilai: 0, status: 'PT' };
+        return { nilai: 0, status: 'BD' };
+      };
+
+      const TEMA_WARNA = {
+        garisan: "border-3 sm:border-4 border-gray-900",
+        bayang: "shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]",
+        bayangHover: "hover:shadow-[6px_6px_0px_0px_rgba(0,0,0,1)] hover:-translate-y-1",
+        bayangAktif: "active:shadow-[0px_0px_0px_0px_rgba(0,0,0,1)] active:translate-y-1"
+      };
+
+      const getTPColorBlock = (tp, isBackground = false) => {
+        const base = `font-black border-2 border-gray-900 transition-all ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangAktif}`;
+        if (typeof tp === 'string') {
+          if (tp === 'TH') return isBackground ? `${base} bg-[#EF476F] text-white` : `${base} bg-red-100 text-red-800`;
+          if (tp === 'PT') return isBackground ? `${base} bg-[#F77F00] text-white` : `${base} bg-orange-100 text-orange-800`;
+          return isBackground ? `${base} bg-gray-200 text-gray-700` : `${base} bg-white text-gray-500`;
+        }
+        if (tp >= 5) return isBackground ? `${base} bg-[#06D6A0] text-gray-900` : `${base} bg-emerald-100 text-emerald-900`;
+        if (tp >= 3) return isBackground ? `${base} bg-[#4361EE] text-white` : `${base} bg-blue-100 text-blue-900`;
+        if (tp > 0) return isBackground ? `${base} bg-[#FFD166] text-gray-900` : `${base} bg-yellow-100 text-yellow-900`;
+        return `${base} bg-white text-gray-400`;
+      };
+
+      if (isCheckingAuth) {
+        return (
+          <div className="min-h-screen bg-[#FFFDF7] flex flex-col items-center justify-center font-black text-2xl uppercase tracking-widest text-gray-900" style={{backgroundImage: 'radial-gradient(#E5E7EB 1px, transparent 1px)', backgroundSize: '20px 20px'}}>
+            <div className="animate-spin text-5xl mb-4">⚙️</div>
+            Memuatkan Sistem...
           </div>
-        )}
+        );
+      }
 
-        {/* HERO BANNER */}
-        <div className={`bg-[#4361EE] ${TEMA_WARNA.garisan} rounded-2xl p-6 sm:p-10 text-white ${TEMA_WARNA.bayang} flex flex-col sm:flex-row sm:items-center justify-between relative overflow-hidden`}>
-          <div className="absolute -right-10 -bottom-10 opacity-20 transform rotate-12">
-            <Star size={250} strokeWidth={3} />
-          </div>
-          <div className="relative z-10 mb-6 sm:mb-0">
-            <h2 className="text-3xl sm:text-5xl font-black mb-2 tracking-tight uppercase" style={{textShadow: '3px 3px 0px #000'}}>Selamat Datang! 🎒</h2>
-            <p className="font-bold text-lg text-blue-100">Pusat kawalan e-PBD & Peperiksaan yang menyeronokkan.</p>
-          </div>
-          <div className="relative z-10 w-full sm:w-72 bg-white/10 p-4 rounded-xl backdrop-blur-sm border-2 border-white/30">
-            <label className="text-xs font-black text-white uppercase tracking-widest mb-2 block">Tapis Kelas 🔍</label>
-            <select className="w-full p-3 bg-white border-4 border-gray-900 text-gray-900 rounded-xl focus:ring-4 focus:ring-yellow-400 outline-none font-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] transition-transform hover:-translate-y-1" value={dashboardKelas} onChange={(e) => setDashboardKelas(e.target.value)}>
-              <option value="">Semua Kelas 🏫</option>
-              {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
-            </select>
-          </div>
-        </div>
+      if (!isAuthorized) {
+        return (
+           <div className="min-h-screen bg-[#FFFDF7] flex flex-col items-center justify-center p-4" style={{backgroundImage: 'radial-gradient(#E5E7EB 1px, transparent 1px)', backgroundSize: '20px 20px'}}>
+              <div className={`bg-white ${TEMA_WARNA.garisan} rounded-3xl p-8 sm:p-12 max-w-lg w-full ${TEMA_WARNA.bayang} text-center transform hover:-translate-y-1 transition-transform`}>
+                 <div className="text-6xl mb-6 animate-bounce">🔐</div>
+                 <h1 className="text-3xl sm:text-4xl font-black uppercase mb-4 text-gray-900 leading-tight">ZAINUL ARIFFIN<br/>e-PBD</h1>
+                 <p className="font-bold text-gray-600 mb-8 leading-relaxed">Sistem pangkalan data ini adalah <span className="bg-yellow-200 px-1 border border-gray-900">TERHAD</span> dan hanya boleh diakses menggunakan <span className="text-[#EF476F] font-black underline decoration-2 decoration-wavy underline-offset-4">Emel DELIMA KPM</span> sahaja.</p>
+                 
+                 {loginError && (
+                   <div className={`bg-[#EF476F] text-white ${TEMA_WARNA.garisan} p-4 rounded-xl mb-6 font-black shadow-[4px_4px_0px_0px_#000] text-sm sm:text-base`}>
+                     {loginError}
+                   </div>
+                 )}
 
-        {/* STAT KAD COMEL */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
-          {[
-            { label: 'Jumlah Murid', value: students.length, c: '#FFD166', icon: '👦👧' },
-            { label: 'Selesai PBD', value: muridDitaksirPBD, c: '#06D6A0', icon: '✅' },
-            { label: 'Markah Ujian', value: muridUjianDiisi, c: '#EF476F', icon: '💯' },
-            { label: 'Jumlah Kelas', value: dashboardKelas ? 1 : senaraiKelas.length, c: '#118AB2', icon: '🏫' },
-          ].map((stat, i) => (
-            <div key={i} className={`bg-white ${TEMA_WARNA.garisan} p-5 rounded-2xl ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover} flex flex-col items-center text-center`}>
-              <div className="text-4xl mb-2 animate-bounce-slow" style={{animationDuration: `${2 + i*0.5}s`}}>{stat.icon}</div>
-              <h3 className="text-4xl sm:text-5xl font-black text-gray-900 mb-1" style={{color: stat.c, textShadow: '2px 2px 0px #000'}}>{stat.value}</h3>
-              <p className="text-xs sm:text-sm font-black text-gray-700 uppercase tracking-widest">{stat.label}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* GRAF BLOK WARNA */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8 mt-8">
-          {renderBlockChart([{label:'TP1',count:tpCounts[1]},{label:'TP2',count:tpCounts[2]},{label:'TP3',count:tpCounts[3]},{label:'TP4',count:tpCounts[4]},{label:'TP5',count:tpCounts[5]},{label:'TP6',count:tpCounts[6]}], '📈 Taburan TP PBD', maxTp, '#4361EE')}
-          {renderBlockChart([{label:'A',count:upsaCounts.A},{label:'B',count:upsaCounts.B},{label:'C',count:upsaCounts.C},{label:'D',count:upsaCounts.D},{label:'E',count:upsaCounts.E}], '🏆 Gred UPSA', maxUpsa, '#EF476F')}
-          {renderBlockChart([{label:'A',count:uasaCounts.A},{label:'B',count:uasaCounts.B},{label:'C',count:uasaCounts.C},{label:'D',count:uasaCounts.D},{label:'E',count:uasaCounts.E}], '🥇 Gred UASA', maxUasa, '#06D6A0')}
-        </div>
-      </div>
-    );
-  };
-
-  // ==========================================
-  // RENDER TAB 2: URUS MURID
-  // ==========================================
-  const renderUrusData = () => {
-    const muridDalamKelas = muridList.filter(m => m.kelas === urusMuridKelas);
-
-    const tambahMurid = () => {
-      if(!urusMuridKelas) return alert("Sila pilih kelas dahulu!");
-      const newMurid = { id: `M_NEW_${Date.now()}`, nama: 'MURID BAHARU', kelas: urusMuridKelas, tahun: kelasInfo[urusMuridKelas] };
-      const updatedList = [...muridList, newMurid];
-      setMuridList(updatedList); saveToGoogleSheets({ muridList: updatedList });
-      triggerToast('🌟 Murid Ditambah!');
-    };
-
-    const kemaskiniNama = (id, newNama) => {
-      const updatedList = muridList.map(m => m.id === id ? { ...m, nama: newNama } : m);
-      setMuridList(updatedList); saveToGoogleSheets({ muridList: updatedList });
-    };
-
-    const padamMurid = (id) => {
-      if(!window.confirm('Padam murid ini? Semua markahnya akan ghaib! 😱')) return;
-      const updatedList = muridList.filter(m => m.id !== id);
-      const newAssessments = {...assessments}; delete newAssessments[id];
-      const newExamMarks = {...examMarks}; delete newExamMarks[id];
-      setMuridList(updatedList); setAssessments(newAssessments); setExamMarks(newExamMarks);
-      saveToGoogleSheets({ muridList: updatedList, assessments: newAssessments, examMarks: newExamMarks });
-      triggerToast('🗑️ Rekod Dipadam');
-    };
-
-    return (
-      <div className={`bg-[#F4F0EC] rounded-3xl p-4 sm:p-8 animate-in slide-in-from-bottom-6`}>
-        <div className={`bg-white ${TEMA_WARNA.garisan} rounded-2xl p-6 ${TEMA_WARNA.bayang} mb-8 flex flex-col sm:flex-row justify-between items-center gap-4`}>
-          <div>
-            <h3 className="text-2xl font-black uppercase text-gray-900">Urus Senarai Murid ✏️</h3>
-            <p className="font-bold text-gray-500">Edit, tambah atau padam rakan-rakan sekelas.</p>
-          </div>
-          <select className={`w-full sm:w-64 p-3 bg-[#FFD166] ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover}`} value={urusMuridKelas} onChange={(e) => setUrusMuridKelas(e.target.value)}>
-            <option value="">-- Pilih Kelas --</option>
-            {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </div>
-
-        {urusMuridKelas && (
-          <div className="space-y-4">
-             <button onClick={tambahMurid} className={`w-full bg-[#06D6A0] text-gray-900 ${TEMA_WARNA.garisan} rounded-xl p-4 font-black text-lg uppercase ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover} ${TEMA_WARNA.bayangAktif} flex justify-center items-center gap-2 mb-6`}>
-               <UserPlus size={24} /> TAMBAH MURID BAHARU
-             </button>
-
-            {muridDalamKelas.map((murid, idx) => (
-              <div key={murid.id} className={`flex flex-col sm:flex-row sm:items-center p-3 sm:p-4 rounded-xl bg-white ${TEMA_WARNA.garisan} ${TEMA_WARNA.bayang} gap-3`}>
-                <span className="w-10 h-10 rounded-full bg-[#4361EE] text-white flex items-center justify-center text-lg font-black border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000] hidden sm:flex">{idx + 1}</span>
-                <input 
-                  type="text" value={murid.nama} onChange={(e) => kemaskiniNama(murid.id, e.target.value)}
-                  className="flex-1 p-3 bg-[#F4F0EC] border-4 border-gray-900 rounded-xl focus:bg-white outline-none font-black uppercase text-gray-900 transition-colors"
-                />
-                <button onClick={() => padamMurid(murid.id)} className={`bg-[#EF476F] text-white border-4 border-gray-900 p-3 rounded-xl shadow-[2px_2px_0px_0px_#000] hover:shadow-[4px_4px_0px_0px_#000] hover:-translate-y-1 active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 font-black uppercase`}>
-                  <Trash2 size={20} /> <span className="sm:hidden">Padam</span>
-                </button>
+                 <button onClick={handleGoogleLogin} className={`w-full bg-[#FFD166] ${TEMA_WARNA.garisan} text-gray-900 font-black text-lg sm:text-xl py-4 px-6 rounded-2xl ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover} ${TEMA_WARNA.bayangAktif} flex items-center justify-center gap-3 uppercase tracking-wider`}>
+                   <svg className="w-8 h-8 bg-white rounded-full p-1 border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000]" viewBox="0 0 24 24">
+                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+                   </svg>
+                   Log Masuk Google
+                 </button>
+                 
+                 <p className="text-[10px] text-gray-400 font-bold uppercase mt-6 tracking-widest">Data Anda Disimpan Dalam Google Sheets Peribadi</p>
               </div>
-            ))}
-            {muridDalamKelas.length === 0 && <div className="text-center py-10 font-black text-2xl text-gray-400 uppercase">Kosong! 👻</div>}
-          </div>
-        )}
-      </div>
-    );
-  };
+           </div>
+        );
+      }
 
-  // ==========================================
-  // RENDER TAB 3: PENGISIAN PBD
-  // ==========================================
-  const renderPengisianPukal = () => {
-    const tahunTerpilih = kelasInfo[pukalKelas];
-    const silibusTerpilih = tahunTerpilih ? SILIBUS_SAINS[tahunTerpilih] : [];
-    const tajukData = silibusTerpilih.find(t => t.id === pukalTajuk);
-    const muridDalamKelas = muridList.filter(m => m.kelas === pukalKelas);
+      const renderDashboard = () => {
+        const students = dashboardKelas ? muridList.filter(m => m.kelas === dashboardKelas) : muridList;
+        const tpCounts = { 1:0, 2:0, 3:0, 4:0, 5:0, 6:0, BD:0 };
+        const upsaCounts = { A:0, B:0, C:0, D:0, E:0, Tiada:0 };
+        const uasaCounts = { A:0, B:0, C:0, D:0, E:0, Tiada:0 };
+        let muridDitaksirPBD = 0; let muridUjianDiisi = 0;
 
-    return (
-      <div className={`animate-in slide-in-from-bottom-6`}>
-        {/* CONTROL PANEL */}
-        <div className={`bg-white ${TEMA_WARNA.garisan} rounded-2xl p-6 ${TEMA_WARNA.bayang} mb-8`}>
-          <div className="flex items-center space-x-3 mb-6">
-            <div className="text-4xl">🚀</div>
-            <div><h3 className="text-2xl font-black uppercase text-gray-900">Rekod PBD Pukal</h3><p className="font-bold text-gray-500">Auto-simpan ke dalam helaian Google cikgu.</p></div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <select className={`w-full p-4 bg-[#FFD166] ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} focus:-translate-y-1 transition-transform`} value={pukalKelas} onChange={(e) => { setPukalKelas(e.target.value); setPukalTajuk(''); setPukalSP(''); }}>
-              <option value="">1️⃣ Pilih Kelas</option>
-              {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
-            </select>
-            <select className={`w-full p-4 bg-[#06D6A0] ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} disabled:opacity-50 focus:-translate-y-1 transition-transform`} value={pukalTajuk} onChange={(e) => { setPukalTajuk(e.target.value); setPukalSP(''); }} disabled={!pukalKelas}>
-              <option value="">2️⃣ Pilih Tajuk</option>
-              {silibusTerpilih.map(t => <option key={t.id} value={t.id}>{t.tajuk}</option>)}
-            </select>
-            <select className={`w-full p-4 bg-[#4361EE] text-white ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} disabled:opacity-50 focus:-translate-y-1 transition-transform`} value={pukalSP} onChange={(e) => setPukalSP(e.target.value)} disabled={!pukalTajuk}>
-              <option value="">3️⃣ Pilih SP</option>
-              {tajukData?.sp.map(s => <option key={s.id} value={s.id}>{s.id}</option>)}
-            </select>
-          </div>
-        </div>
+        students.forEach(m => {
+          if (assessments[m.id]) muridDitaksirPBD++;
+          const tp = calculateOverallTP(m.id, kelasInfo[m.kelas]);
+          if (tp.status === 'dinilai') tpCounts[tp.nilai] = (tpCounts[tp.nilai] || 0) + 1; else tpCounts.BD++;
+          
+          const em = examMarks[m.id] || {};
+          if ((em.upsa !== '' && em.upsa !== undefined) || (em.uasa !== '' && em.uasa !== undefined)) muridUjianDiisi++;
 
-        {pukalSP && (
-          <div className="space-y-6">
-             {/* PUKAL ACTIONS */}
-             <div className={`bg-gray-900 ${TEMA_WARNA.garisan} rounded-2xl p-6 shadow-[6px_6px_0px_0px_#EF476F] flex flex-col sm:flex-row justify-between items-center gap-6`}>
-              <div className="text-center sm:text-left text-white">
-                <span className="bg-[#EF476F] text-white px-3 py-1 font-black uppercase rounded-lg border-2 border-white text-xs mb-2 inline-block">{tajukData.tema}</span>
-                <h4 className="font-black text-xl uppercase tracking-wider">{tajukData.tajuk} <br/><span className="text-yellow-400">({pukalSP})</span></h4>
-              </div>
-              <div className="flex flex-wrap justify-center gap-3">
-                <span className="text-white font-bold self-center mr-2">SET SEMUA:</span>
-                {[3, 4, 5].map(tp => (
-                  <button key={tp} onClick={() => handleSetPukal(muridDalamKelas, pukalSP, tp)} className={`px-5 py-3 ${tp===3?'bg-[#FFD166] text-gray-900':tp===4?'bg-[#06D6A0] text-gray-900':'bg-[#4361EE] text-white'} ${TEMA_WARNA.garisan} rounded-xl font-black text-lg ${TEMA_WARNA.bayangHover} ${TEMA_WARNA.bayangAktif} uppercase`}>
-                    TP {tp}
-                  </button>
-                ))}
-              </div>
-            </div>
+          const gUpsa = getGradeInfo(em.upsa).grade;
+          if (gUpsa === '-') upsaCounts.Tiada++; else upsaCounts[gUpsa]++;
 
-            {/* SENARAI MURID CARDS */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-              {muridDalamKelas.map((murid, idx) => {
-                const currentVal = assessments[murid.id]?.[pukalSP] || 'BD';
+          const gUasa = getGradeInfo(em.uasa).grade;
+          if (gUasa === '-') uasaCounts.Tiada++; else uasaCounts[gUasa]++;
+        });
+
+        const maxTp = Math.max(...Object.values(tpCounts), 1);
+        const maxUpsa = Math.max(...Object.values(upsaCounts), 1);
+        const maxUasa = Math.max(...Object.values(uasaCounts), 1);
+
+        const renderBlockChart = (data, title, maxVal, colorHex) => (
+          <div className={`bg-white ${TEMA_WARNA.garisan} rounded-2xl ${TEMA_WARNA.bayang} p-5 flex flex-col h-full transform transition-transform hover:-translate-y-1`}>
+            <h3 className="font-black text-gray-900 mb-4 uppercase tracking-wide border-b-4 border-gray-900 pb-2 inline-block">{title}</h3>
+            <div className="flex-1 flex items-end justify-around h-48 space-x-2">
+              {data.map((item, i) => {
+                const heightPct = maxVal === 0 ? 0 : (item.count / maxVal) * 100;
                 return (
-                  <div key={murid.id} className={`p-5 rounded-2xl bg-white ${TEMA_WARNA.garisan} ${TEMA_WARNA.bayang} hover:-translate-y-1 transition-transform`}>
-                    <div className="flex items-center space-x-3 mb-4">
-                      <span className={`w-8 h-8 rounded-full border-2 border-gray-900 text-gray-900 flex items-center justify-center font-black ${currentVal !== 'BD' ? 'bg-[#06D6A0]' : 'bg-gray-200'}`}>{idx + 1}</span>
-                      <span className="font-black text-gray-900 text-lg uppercase truncate">{murid.nama}</span>
-                    </div>
-                    
-                    <div className="flex flex-col gap-3">
-                      <div className="grid grid-cols-6 gap-2">
-                        {[1, 2, 3, 4, 5, 6].map(tp => (
-                          <button key={tp} onClick={() => handleSaveTP(murid.id, pukalSP, tp)} className={`py-3 rounded-xl text-lg flex items-center justify-center ${getTPColorBlock(tp, currentVal === tp)}`}>
-                            {tp}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex space-x-2 mt-2 border-t-4 border-dashed border-gray-200 pt-3">
-                        {['TH', 'PT', 'BD'].map(st => (
-                          <button key={st} onClick={() => handleSaveTP(murid.id, pukalSP, st)} title={STATUS_KHAS[st]} className={`flex-1 py-2 rounded-xl text-xs uppercase ${getTPColorBlock(st, currentVal === st)}`}>
-                            {st}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                  <div key={i} className="flex flex-col items-center flex-1 group h-full justify-end relative">
+                    <span className={`text-[10px] sm:text-xs font-black mb-2 px-2 py-0.5 rounded-md border-2 border-gray-900 bg-white shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] transition-all ${item.count > 0 ? 'opacity-100 -translate-y-1' : 'opacity-0'}`}>
+                      {item.count}
+                    </span>
+                    <div className={`w-full max-w-[40px] border-x-2 border-t-2 border-gray-900 rounded-t-lg transition-all duration-700 ease-out`} style={{ height: `${heightPct}%`, minHeight: item.count > 0 ? '8px' : '0', backgroundColor: colorHex }}></div>
+                    <span className="text-[10px] sm:text-xs font-black text-gray-900 mt-2">{item.label}</span>
                   </div>
                 );
               })}
             </div>
           </div>
-        )}
-      </div>
-    );
-  };
+        );
 
-  // ==========================================
-  // RENDER TAB 4: UJIAN 
-  // ==========================================
-  const renderPengisianUjian = () => {
-    const muridDalamKelas = muridList.filter(m => m.kelas === ujianKelas);
+        return (
+          <div className="space-y-6 sm:space-y-8">
+            {isUrlMissing && (
+              <div className="bg-[#FFD166] border-4 border-gray-900 rounded-xl p-4 flex items-start shadow-[4px_4px_0px_0px_rgba(0,0,0,1)]">
+                <Sparkles className="flex-shrink-0 mr-3 mt-0.5 text-gray-900 animate-bounce" size={28} />
+                <div>
+                  <h4 className="font-black text-xl uppercase">Mod Percubaan Aktif! 🚀</h4>
+                  <p className="text-sm mt-1 font-bold">Sistem berjalan dengan data demo. Masukkan <strong className="bg-white px-1">URL Web App Google Sheets</strong> di dalam fail kod untuk auto-simpan ke akaun Cikgu.</p>
+                </div>
+              </div>
+            )}
 
-    return (
-      <div className={`animate-in slide-in-from-bottom-6`}>
-        <div className={`bg-white ${TEMA_WARNA.garisan} rounded-2xl p-6 ${TEMA_WARNA.bayang} mb-8 flex flex-col sm:flex-row justify-between items-center gap-4`}>
-          <div className="flex items-center space-x-3">
-            <div className="text-4xl">💯</div>
-            <div><h3 className="text-2xl font-black uppercase text-gray-900">Markah Ujian</h3><p className="font-bold text-gray-500">Isi markah (0-100), Gred Magik A-E!</p></div>
-          </div>
-          <select className={`w-full sm:w-64 p-3 bg-[#EF476F] text-white ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover}`} value={ujianKelas} onChange={(e) => setUjianKelas(e.target.value)}>
-            <option value="">Pilih Kelas 🏫</option>
-            {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </div>
-
-        {ujianKelas && (
-          <div className="space-y-4">
-            <div className="hidden sm:flex p-4 bg-gray-900 text-white rounded-2xl border-4 border-gray-900 text-lg font-black uppercase tracking-wider shadow-[4px_4px_0px_0px_#EF476F]">
-               <div className="w-12 text-center">No</div>
-               <div className="flex-1 pl-4">Nama Penuh Rakan</div>
-               <div className="w-56 text-center">UPSA 📝</div>
-               <div className="w-56 text-center">UASA 📝</div>
+            <div className={`bg-[#4361EE] ${TEMA_WARNA.garisan} rounded-2xl p-6 sm:p-10 text-white ${TEMA_WARNA.bayang} flex flex-col sm:flex-row sm:items-center justify-between relative overflow-hidden`}>
+              <div className="absolute -right-10 -bottom-10 opacity-20 transform rotate-12"><Star size={250} strokeWidth={3} /></div>
+              <div className="relative z-10 mb-6 sm:mb-0">
+                <h2 className="text-3xl sm:text-5xl font-black mb-2 tracking-tight uppercase" style={{textShadow: '3px 3px 0px #000'}}>Selamat Datang! 🎒</h2>
+                <p className="font-bold text-lg text-blue-100">Pusat kawalan e-PBD & Peperiksaan yang menyeronokkan.</p>
+              </div>
+              <div className="relative z-10 w-full sm:w-72 bg-white/10 p-4 rounded-xl backdrop-blur-sm border-2 border-white/30">
+                <label className="text-xs font-black text-white uppercase tracking-widest mb-2 block">Tapis Kelas 🔍</label>
+                <select className="w-full p-3 bg-white border-4 border-gray-900 text-gray-900 rounded-xl focus:ring-4 focus:ring-yellow-400 outline-none font-black shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] transition-transform hover:-translate-y-1" value={dashboardKelas} onChange={(e) => setDashboardKelas(e.target.value)}>
+                  <option value="">Semua Kelas 🏫</option>
+                  {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
+                </select>
+              </div>
             </div>
 
-            {muridDalamKelas.map((murid, idx) => {
-              const mk = examMarks[murid.id] || { upsa: '', uasa: '' };
-              const grdUpsa = getGradeInfo(mk.upsa);
-              const grdUasa = getGradeInfo(mk.uasa);
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
+              {[
+                { label: 'Jumlah Murid', value: students.length, c: '#FFD166', icon: '👦👧' },
+                { label: 'Selesai PBD', value: muridDitaksirPBD, c: '#06D6A0', icon: '✅' },
+                { label: 'Markah Ujian', value: muridUjianDiisi, c: '#EF476F', icon: '💯' },
+                { label: 'Jumlah Kelas', value: dashboardKelas ? 1 : senaraiKelas.length, c: '#118AB2', icon: '🏫' },
+              ].map((stat, i) => (
+                <div key={i} className={`bg-white ${TEMA_WARNA.garisan} p-5 rounded-2xl ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover} flex flex-col items-center text-center`}>
+                  <div className="text-4xl mb-2">{stat.icon}</div>
+                  <h3 className="text-4xl sm:text-5xl font-black text-gray-900 mb-1" style={{color: stat.c, textShadow: '2px 2px 0px #000'}}>{stat.value}</h3>
+                  <p className="text-xs sm:text-sm font-black text-gray-700 uppercase tracking-widest">{stat.label}</p>
+                </div>
+              ))}
+            </div>
 
-              return (
-                <div key={murid.id} className={`p-4 rounded-2xl bg-white ${TEMA_WARNA.garisan} ${TEMA_WARNA.bayang} hover:-translate-y-1 transition-transform flex flex-col sm:flex-row sm:items-center gap-4`}>
-                  <div className="flex items-center space-x-4 flex-1">
-                    <span className="w-10 h-10 rounded-full border-4 border-gray-900 bg-[#FFD166] text-gray-900 flex items-center justify-center text-lg font-black shadow-[2px_2px_0px_0px_#000]">{idx + 1}</span>
-                    <span className="font-black text-gray-900 text-lg uppercase truncate">{murid.nama}</span>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 sm:gap-8 mt-8">
+              {renderBlockChart([{label:'TP1',count:tpCounts[1]},{label:'TP2',count:tpCounts[2]},{label:'TP3',count:tpCounts[3]},{label:'TP4',count:tpCounts[4]},{label:'TP5',count:tpCounts[5]},{label:'TP6',count:tpCounts[6]}], '📈 Taburan TP PBD', maxTp, '#4361EE')}
+              {renderBlockChart([{label:'A',count:upsaCounts.A},{label:'B',count:upsaCounts.B},{label:'C',count:upsaCounts.C},{label:'D',count:upsaCounts.D},{label:'E',count:upsaCounts.E}], '🏆 Gred UPSA', maxUpsa, '#EF476F')}
+              {renderBlockChart([{label:'A',count:uasaCounts.A},{label:'B',count:uasaCounts.B},{label:'C',count:uasaCounts.C},{label:'D',count:uasaCounts.D},{label:'E',count:uasaCounts.E}], '🥇 Gred UASA', maxUasa, '#06D6A0')}
+            </div>
+          </div>
+        );
+      };
+
+      const renderUrusData = () => {
+        const muridDalamKelas = muridList.filter(m => m.kelas === urusMuridKelas);
+
+        const tambahMurid = () => {
+          if(!urusMuridKelas) return alert("Sila pilih kelas dahulu!");
+          const newMurid = { id: `M_NEW_${Date.now()}`, nama: 'MURID BAHARU', kelas: urusMuridKelas, tahun: kelasInfo[urusMuridKelas] };
+          const updatedList = [...muridList, newMurid];
+          setMuridList(updatedList); saveToGoogleSheets({ muridList: updatedList });
+          triggerToast('🌟 Murid Ditambah!');
+        };
+
+        const kemaskiniNama = (id, newNama) => {
+          const updatedList = muridList.map(m => m.id === id ? { ...m, nama: newNama } : m);
+          setMuridList(updatedList); saveToGoogleSheets({ muridList: updatedList });
+        };
+
+        const padamMurid = (id) => {
+          if(!window.confirm('Padam murid ini? Semua markahnya akan ghaib! 😱')) return;
+          const updatedList = muridList.filter(m => m.id !== id);
+          const newAssessments = {...assessments}; delete newAssessments[id];
+          const newExamMarks = {...examMarks}; delete newExamMarks[id];
+          setMuridList(updatedList); setAssessments(newAssessments); setExamMarks(newExamMarks);
+          saveToGoogleSheets({ muridList: updatedList, assessments: newAssessments, examMarks: newExamMarks });
+          triggerToast('🗑️ Rekod Dipadam');
+        };
+
+        return (
+          <div className={`bg-[#F4F0EC] rounded-3xl p-4 sm:p-8`}>
+            <div className={`bg-white ${TEMA_WARNA.garisan} rounded-2xl p-6 ${TEMA_WARNA.bayang} mb-8 flex flex-col sm:flex-row justify-between items-center gap-4`}>
+              <div><h3 className="text-2xl font-black uppercase text-gray-900">Urus Senarai Murid ✏️</h3><p className="font-bold text-gray-500">Edit, tambah atau padam rakan-rakan sekelas.</p></div>
+              <select className={`w-full sm:w-64 p-3 bg-[#FFD166] ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover}`} value={urusMuridKelas} onChange={(e) => setUrusMuridKelas(e.target.value)}>
+                <option value="">-- Pilih Kelas --</option>
+                {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
+              </select>
+            </div>
+
+            {urusMuridKelas && (
+              <div className="space-y-4">
+                 <button onClick={tambahMurid} className={`w-full bg-[#06D6A0] text-gray-900 ${TEMA_WARNA.garisan} rounded-xl p-4 font-black text-lg uppercase ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover} ${TEMA_WARNA.bayangAktif} flex justify-center items-center gap-2 mb-6`}>
+                   <UserPlus size={24} /> TAMBAH MURID BAHARU
+                 </button>
+
+                {muridDalamKelas.map((murid, idx) => (
+                  <div key={murid.id} className={`flex flex-col sm:flex-row sm:items-center p-3 sm:p-4 rounded-xl bg-white ${TEMA_WARNA.garisan} ${TEMA_WARNA.bayang} gap-3`}>
+                    <span className="w-10 h-10 rounded-full bg-[#4361EE] text-white flex items-center justify-center text-lg font-black border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000] hidden sm:flex">{idx + 1}</span>
+                    <input type="text" value={murid.nama} onChange={(e) => kemaskiniNama(murid.id, e.target.value)} className="flex-1 p-3 bg-[#F4F0EC] border-4 border-gray-900 rounded-xl focus:bg-white outline-none font-black uppercase text-gray-900 transition-colors"/>
+                    <button onClick={() => padamMurid(murid.id)} className={`bg-[#EF476F] text-white border-4 border-gray-900 p-3 rounded-xl shadow-[2px_2px_0px_0px_#000] hover:shadow-[4px_4px_0px_0px_#000] hover:-translate-y-1 active:translate-y-1 active:shadow-none transition-all flex items-center justify-center gap-2 font-black uppercase`}>
+                      <Trash2 size={20} /> <span className="sm:hidden">Padam</span>
+                    </button>
                   </div>
-                  
-                  <div className="flex gap-4 w-full sm:w-auto">
-                    {/* UPSA */}
-                    <div className="flex-1 sm:w-56 bg-[#F4F0EC] border-4 border-gray-900 rounded-xl p-3 shadow-inner">
-                      <label className="text-[10px] font-black text-gray-500 uppercase block mb-2 sm:hidden">Markah UPSA</label>
-                      <div className="flex items-center space-x-3">
-                        <input type="number" min="0" max="100" placeholder="0" value={mk.upsa} onChange={(e) => handleExamChange(murid.id, 'upsa', e.target.value)} className={`w-full sm:w-20 p-2 text-center bg-white ${TEMA_WARNA.garisan} rounded-lg focus:ring-4 focus:ring-[#EF476F] outline-none text-xl font-black shadow-[2px_2px_0px_0px_#000]`} />
-                        <span className={`w-12 h-12 flex items-center justify-center rounded-lg font-black text-2xl shadow-[2px_2px_0px_0px_#000] ${grdUpsa.color}`}>{grdUpsa.grade}</span>
-                      </div>
-                    </div>
-                    {/* UASA */}
-                    <div className="flex-1 sm:w-56 bg-[#F4F0EC] border-4 border-gray-900 rounded-xl p-3 shadow-inner">
-                      <label className="text-[10px] font-black text-gray-500 uppercase block mb-2 sm:hidden">Markah UASA</label>
-                      <div className="flex items-center space-x-3">
-                        <input type="number" min="0" max="100" placeholder="0" value={mk.uasa} onChange={(e) => handleExamChange(murid.id, 'uasa', e.target.value)} className={`w-full sm:w-20 p-2 text-center bg-white ${TEMA_WARNA.garisan} rounded-lg focus:ring-4 focus:ring-[#EF476F] outline-none text-xl font-black shadow-[2px_2px_0px_0px_#000]`} />
-                        <span className={`w-12 h-12 flex items-center justify-center rounded-lg font-black text-2xl shadow-[2px_2px_0px_0px_#000] ${grdUasa.color}`}>{grdUasa.grade}</span>
-                      </div>
-                    </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      const renderPengisianPukal = () => {
+        const tahunTerpilih = kelasInfo[pukalKelas];
+        const silibusTerpilih = tahunTerpilih ? SILIBUS_SAINS[tahunTerpilih] : [];
+        const tajukData = silibusTerpilih.find(t => t.id === pukalTajuk);
+        const muridDalamKelas = muridList.filter(m => m.kelas === pukalKelas);
+
+        return (
+          <div>
+            <div className={`bg-white ${TEMA_WARNA.garisan} rounded-2xl p-6 ${TEMA_WARNA.bayang} mb-8`}>
+              <div className="flex items-center space-x-3 mb-6"><div className="text-4xl">🚀</div><div><h3 className="text-2xl font-black uppercase text-gray-900">Rekod PBD Pukal</h3><p className="font-bold text-gray-500">Auto-simpan ke dalam helaian Google cikgu.</p></div></div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <select className={`w-full p-4 bg-[#FFD166] ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} focus:-translate-y-1`} value={pukalKelas} onChange={(e) => { setPukalKelas(e.target.value); setPukalTajuk(''); setPukalSP(''); }}>
+                  <option value="">1️⃣ Pilih Kelas</option>
+                  {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
+                </select>
+                <select className={`w-full p-4 bg-[#06D6A0] ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} disabled:opacity-50 focus:-translate-y-1`} value={pukalTajuk} onChange={(e) => { setPukalTajuk(e.target.value); setPukalSP(''); }} disabled={!pukalKelas}>
+                  <option value="">2️⃣ Pilih Tajuk</option>
+                  {silibusTerpilih.map(t => <option key={t.id} value={t.id}>{t.tajuk}</option>)}
+                </select>
+                <select className={`w-full p-4 bg-[#4361EE] text-white ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} disabled:opacity-50 focus:-translate-y-1`} value={pukalSP} onChange={(e) => setPukalSP(e.target.value)} disabled={!pukalTajuk}>
+                  <option value="">3️⃣ Pilih SP</option>
+                  {tajukData?.sp.map(s => <option key={s.id} value={s.id}>{s.id}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {pukalSP && (
+              <div className="space-y-6">
+                 <div className={`bg-gray-900 ${TEMA_WARNA.garisan} rounded-2xl p-6 shadow-[6px_6px_0px_0px_#EF476F] flex flex-col sm:flex-row justify-between items-center gap-6`}>
+                  <div className="text-center sm:text-left text-white">
+                    <span className="bg-[#EF476F] text-white px-3 py-1 font-black uppercase rounded-lg border-2 border-white text-xs mb-2 inline-block">{tajukData.tema}</span>
+                    <h4 className="font-black text-xl uppercase tracking-wider">{tajukData.tajuk} <br/><span className="text-yellow-400">({pukalSP})</span></h4>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <span className="text-white font-bold self-center mr-2">SET SEMUA:</span>
+                    {[3, 4, 5].map(tp => (
+                      <button key={tp} onClick={() => handleSetPukal(muridDalamKelas, pukalSP, tp)} className={`px-5 py-3 ${tp===3?'bg-[#FFD166] text-gray-900':tp===4?'bg-[#06D6A0] text-gray-900':'bg-[#4361EE] text-white'} ${TEMA_WARNA.garisan} rounded-xl font-black text-lg ${TEMA_WARNA.bayangHover} ${TEMA_WARNA.bayangAktif} uppercase`}>TP {tp}</button>
+                    ))}
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  };
 
-  // ==========================================
-  // RENDER TAB 5: ANALISA KELAS
-  // ==========================================
-  const renderAnalisaKelas = () => {
-    const muridDalamKelas = muridList.filter(m => m.kelas === selectedKelasReport);
-    const tahunTerpilih = kelasInfo[selectedKelasReport];
-    const silibusTahunIni = SILIBUS_SAINS[tahunTerpilih] || [];
-    const temaUnik = [...new Set(silibusTahunIni.map(t => t.tema))];
-
-    return (
-      <div className={`bg-white rounded-3xl ${TEMA_WARNA.garisan} ${TEMA_WARNA.bayang} p-6 sm:p-8 animate-in slide-in-from-bottom-6`}>
-         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
-          <div>
-            <h3 className="text-2xl sm:text-3xl font-black text-gray-900 uppercase">Analisa Super Matriks ⚡</h3>
-            <p className="font-bold text-gray-500">Melihat segala rekod murid dalam satu paparan besar.</p>
-          </div>
-          <select className={`w-full sm:w-64 p-4 bg-[#118AB2] text-white ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover}`} value={selectedKelasReport} onChange={(e) => setSelectedKelasReport(e.target.value)}>
-             <option value="">Pilih Kelas 🏫</option>
-            {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </div>
-
-        {selectedKelasReport && (
-          <div className={`overflow-x-auto border-4 border-gray-900 rounded-2xl shadow-[4px_4px_0px_0px_#FFD166] bg-[#F4F0EC]`}>
-            <table className="w-full text-left min-w-[900px]">
-              <thead className="bg-gray-900 text-white">
-                <tr>
-                  <th rowSpan={2} className="p-4 text-sm font-black uppercase sticky left-0 bg-gray-900 z-10 w-48 sm:w-64 border-r-4 border-b-4 border-white">NAMA RAKAN</th>
-                  <th colSpan={2} className="p-2 border-b-4 border-r-4 border-white text-center text-sm font-black text-[#FFD166] uppercase tracking-widest">UJIAN 💯</th>
-                  <th rowSpan={2} className="p-4 text-sm font-black text-center border-r-4 border-white text-[#06D6A0] uppercase">TP<br/>AKHIR</th>
-                  <th colSpan={temaUnik.length} className="p-2 border-b-4 border-white text-center text-sm font-black text-[#EF476F] uppercase tracking-widest">TEMA PBD SAINS 🔬</th>
-                </tr>
-                <tr>
-                  <th className="p-3 text-center text-xs font-black border-r-4 border-b-4 border-white uppercase bg-gray-800">UPSA</th>
-                  <th className="p-3 text-center text-xs font-black border-r-4 border-b-4 border-white uppercase bg-gray-800">UASA</th>
-                  {temaUnik.map(tema => (
-                    <th key={tema} title={tema} className="p-3 text-xs font-black text-center border-r-4 border-b-4 border-white uppercase bg-gray-800 tracking-wider">{formatTemaHeader(tema)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y-4 divide-gray-900">
-                {muridDalamKelas.map((murid, idx) => {
-                  const hasilKeseluruhan = calculateOverallTP(murid.id, tahunTerpilih);
-                  const marks = examMarks[murid.id] || {};
-                  const gUpsa = getGradeInfo(marks.upsa);
-                  const gUasa = getGradeInfo(marks.uasa);
-
-                  return (
-                    <tr key={murid.id} className="hover:bg-white transition-colors bg-[#F4F0EC]">
-                      <td className="p-4 border-r-4 border-gray-900 text-sm font-black text-gray-900 sticky left-0 bg-inherit shadow-[4px_0px_0px_0px_rgba(0,0,0,1)] uppercase">
-                        {idx+1}. {murid.nama}
-                      </td>
-                      
-                      {/* UJIAN */}
-                      <td className="p-3 border-r-4 border-gray-900 text-center">
-                        {marks.upsa !== '' && marks.upsa !== undefined ? <span className="text-sm font-black bg-white px-2 py-1 border-2 border-gray-900 rounded">{marks.upsa} <span className={`ml-1 px-1 rounded border-2 border-gray-900 ${gUpsa.color.split(' ')[0]} text-gray-900`}>{gUpsa.grade}</span></span> : <span className="text-gray-400 font-bold">-</span>}
-                      </td>
-                      <td className="p-3 border-r-4 border-gray-900 text-center">
-                        {marks.uasa !== '' && marks.uasa !== undefined ? <span className="text-sm font-black bg-white px-2 py-1 border-2 border-gray-900 rounded">{marks.uasa} <span className={`ml-1 px-1 rounded border-2 border-gray-900 ${gUasa.color.split(' ')[0]} text-gray-900`}>{gUasa.grade}</span></span> : <span className="text-gray-400 font-bold">-</span>}
-                      </td>
-
-                      {/* TP */}
-                      <td className="p-4 border-r-4 border-gray-900 text-center">
-                        {hasilKeseluruhan.status === 'dinilai' 
-                          ? <span className={`px-3 py-2 text-sm font-black rounded-lg border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000] ${hasilKeseluruhan.nilai >= 4 ? 'bg-[#06D6A0]' : 'bg-[#FFD166]'}`}>TP {hasilKeseluruhan.nilai}</span> 
-                          : <span className={`px-2 py-1 text-xs font-black rounded-md border-2 border-gray-900 ${hasilKeseluruhan.status === 'TH'?'bg-[#EF476F] text-white':'bg-[#F4F0EC]'}`}>{hasilKeseluruhan.status}</span>}
-                      </td>
-
-                      {/* TEMA */}
-                      {temaUnik.map((tema, tIdx) => {
-                        const hasilTema = calculateThemeTP(murid.id, tahunTerpilih, tema);
-                        return (
-                          <td key={tema} className={`p-3 border-r-4 border-gray-900 text-center ${tIdx % 2 === 0 ? 'bg-white/50' : ''}`}>
-                            {hasilTema.status === 'dinilai' 
-                              ? <span className={`font-black text-lg ${hasilTema.nilai >= 4 ? 'text-[#06D6A0]' : hasilTema.nilai === 3 ? 'text-[#4361EE]' : 'text-[#EF476F]'}`} style={{WebkitTextStroke:'1px black'}}>{hasilTema.nilai}</span> 
-                              : <span className="text-xs font-bold text-gray-400">{hasilTema.status === 'BD' ? '-' : hasilTema.status}</span>}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  // ==========================================
-  // RENDER TAB 6: CETAK LAPORAN
-  // ==========================================
-  const renderLaporanIndividu = () => {
-    const muridDipilih = muridList.find(m => m.id === selectedMuridReport);
-    const tahunTerpilih = muridDipilih ? kelasInfo[muridDipilih.kelas] : null;
-    const silibusTerpilih = tahunTerpilih ? SILIBUS_SAINS[tahunTerpilih] : [];
-    const hasilKeseluruhan = muridDipilih ? calculateOverallTP(muridDipilih.id, tahunTerpilih) : {nilai: 0, status:'BD'};
-    const eMarks = muridDipilih ? (examMarks[muridDipilih.id] || {}) : {};
-
-    const groupedByTema = silibusTerpilih.reduce((acc, tajuk) => {
-      if (!acc[tajuk.tema]) acc[tajuk.tema] = [];
-      acc[tajuk.tema].push(tajuk); return acc;
-    }, {});
-
-    const generateKesimpulan = (hasil) => {
-      if (hasil.status === 'TH') return "Wah, rakan kita ini kerap tidak hadir. Semoga cikgu dan ibu bapa dapat berbincang untuk membantunya hadir ke sekolah semula!";
-      if (hasil.status === 'PT') return "Murid ini diberikan pengecualian taksiran. Teruskan menyokong proses pembelajarannya di kelas!";
-      if (hasil.status === 'BD' || hasil.nilai === 0) return "Sabar, rekod penilaian untuk murid ini sedang dalam proses dan belum direkodkan sepenuhnya.";
-      
-      const tp = hasil.nilai;
-      if (tp >= 5) return "Syabas! Anda sangat hebat dan cemerlang bak bintang! 🌟 Teruskan usaha dan bantu rakan-rakan yang lain dalam kelas Sains.";
-      if (tp >= 3) return "Bagus! Anda telah memahami konsep asas Sains dengan baik. Teruskan meneroka dunia sains yang menyeronokkan ini! 🚀";
-      return "Jangan putus asa! Anda sedang belajar. Dengan sedikit lagi usaha dan bimbingan, pasti anda akan jadi saintis yang hebat! 🔬";
-    };
-
-    return (
-      <div className="space-y-6 animate-in slide-in-from-bottom-6">
-        <div className={`bg-[#F4F0EC] rounded-3xl ${TEMA_WARNA.garisan} p-6 sm:p-8 ${TEMA_WARNA.bayang} flex flex-col sm:flex-row justify-between items-center gap-4 print:hidden`}>
-           <div>
-            <h3 className="text-2xl font-black uppercase text-gray-900">Cetak Kad Laporan 🖨️</h3>
-            <p className="font-bold text-gray-600">Pilih nama untuk jana laporan A4 yang kemas.</p>
-           </div>
-           <select className={`w-full sm:w-72 p-4 bg-[#06D6A0] border-4 border-gray-900 rounded-xl outline-none text-sm font-black uppercase text-gray-900 ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover}`} value={selectedMuridReport} onChange={(e) => setSelectedMuridReport(e.target.value)}>
-              <option value="">-- Cari Nama --</option>
-              {senaraiKelas.map(k => (
-                <optgroup key={k} label={`${k}`}>
-                  {muridList.filter(m => m.kelas === k).map(m => <option key={m.id} value={m.id}>{m.nama}</option>)}
-                </optgroup>
-              ))}
-            </select>
-        </div>
-
-        {muridDipilih && (
-          <div className="bg-white rounded-3xl border-4 border-gray-900 p-8 sm:p-12 max-w-4xl mx-auto shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] print:shadow-none print:border-none print:p-0">
-            {/* Header Laporan */}
-            <div className="text-center border-b-8 border-gray-900 pb-6 mb-8 print:border-b-4 print:border-gray-500">
-              <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-widest text-gray-900">Kad Laporan Sains</h1>
-              <h2 className="text-lg sm:text-2xl font-bold text-gray-600 mt-2 uppercase">KSSR Semakan ({tahunTerpilih})</h2>
-            </div>
-
-            {/* Info Profil */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-10 bg-[#FFD166] p-6 rounded-2xl border-4 border-gray-900 shadow-[4px_4px_0px_0px_#000] print:bg-gray-100 print:shadow-none print:border-2">
-              <div><p className="text-sm font-black uppercase tracking-widest mb-1 text-gray-700">Nama Penuh Murid</p><p className="font-black text-xl sm:text-2xl text-gray-900 uppercase">{muridDipilih.nama}</p></div>
-              <div><p className="text-sm font-black uppercase tracking-widest mb-1 text-gray-700">Kelas Semasa</p><p className="font-black text-xl sm:text-2xl text-gray-900 uppercase">{muridDipilih.kelas}</p></div>
-            </div>
-
-            {/* SEKSYEN 1: PEPERIKSAAN */}
-            <div className="mb-12 break-inside-avoid">
-               <h3 className="font-black text-white text-xl mb-4 bg-gray-900 p-3 px-6 rounded-xl inline-block border-4 border-gray-900 shadow-[4px_4px_0px_0px_#EF476F] uppercase tracking-widest print:shadow-none print:text-gray-900 print:bg-white print:border-b-2">
-                A. Keputusan Peperiksaan 📝
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                {[
-                  { title: 'Ujian Pertengahan (UPSA)', mark: eMarks.upsa },
-                  { title: 'Ujian Akhir (UASA)', mark: eMarks.uasa }
-                ].map((exam, i) => {
-                  const gInfo = getGradeInfo(exam.mark);
-                  return (
-                    <div key={i} className="border-4 border-gray-900 rounded-2xl p-6 flex justify-between items-center bg-white shadow-[4px_4px_0px_0px_#000] print:shadow-none print:border-2">
-                      <div>
-                        <p className="text-sm font-black text-gray-500 uppercase">{exam.title}</p>
-                        {exam.mark !== '' && exam.mark !== undefined ? (
-                          <p className="text-4xl font-black text-gray-900 mt-2">{exam.mark}<span className="text-lg text-gray-400 font-bold"> / 100</span></p>
-                        ) : <p className="text-lg text-gray-400 mt-2 font-bold italic">Tiada Rekod</p>}
-                      </div>
-                      {exam.mark !== '' && exam.mark !== undefined && (
-                        <div className={`w-20 h-20 flex items-center justify-center rounded-xl border-4 border-gray-900 shadow-[2px_2px_0px_0px_#000] ${gInfo.color.split(' ')[0]} print:border-2 print:shadow-none`}>
-                          <p className="text-5xl font-black text-gray-900">{gInfo.grade}</p>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+                  {muridDalamKelas.map((murid, idx) => {
+                    const currentVal = assessments[murid.id]?.[pukalSP] || 'BD';
+                    return (
+                      <div key={murid.id} className={`p-5 rounded-2xl bg-white ${TEMA_WARNA.garisan} ${TEMA_WARNA.bayang} hover:-translate-y-1 transition-transform`}>
+                        <div className="flex items-center space-x-3 mb-4">
+                          <span className={`w-8 h-8 rounded-full border-2 border-gray-900 text-gray-900 flex items-center justify-center font-black ${currentVal !== 'BD' ? 'bg-[#06D6A0]' : 'bg-gray-200'}`}>{idx + 1}</span>
+                          <span className="font-black text-gray-900 text-lg uppercase truncate">{murid.nama}</span>
                         </div>
-                      )}
+                        <div className="flex flex-col gap-3">
+                          <div className="grid grid-cols-6 gap-2">
+                            {[1, 2, 3, 4, 5, 6].map(tp => (
+                              <button key={tp} onClick={() => handleSaveTP(murid.id, pukalSP, tp)} className={`py-3 rounded-xl text-lg flex items-center justify-center ${getTPColorBlock(tp, currentVal === tp)}`}>{tp}</button>
+                            ))}
+                          </div>
+                          <div className="flex space-x-2 mt-2 border-t-4 border-dashed border-gray-200 pt-3">
+                            {['TH', 'PT', 'BD'].map(st => (
+                              <button key={st} onClick={() => handleSaveTP(murid.id, pukalSP, st)} title={STATUS_KHAS[st]} className={`flex-1 py-2 rounded-xl text-xs uppercase ${getTPColorBlock(st, currentVal === st)}`}>{st}</button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      };
+
+      const renderPengisianUjian = () => {
+        const muridDalamKelas = muridList.filter(m => m.kelas === ujianKelas);
+
+        return (
+          <div>
+            <div className={`bg-white ${TEMA_WARNA.garisan} rounded-2xl p-6 ${TEMA_WARNA.bayang} mb-8 flex flex-col sm:flex-row justify-between items-center gap-4`}>
+              <div className="flex items-center space-x-3"><div className="text-4xl">💯</div><div><h3 className="text-2xl font-black uppercase text-gray-900">Markah Ujian</h3><p className="font-bold text-gray-500">Isi markah (0-100), Gred Magik A-E!</p></div></div>
+              <select className={`w-full sm:w-64 p-3 bg-[#EF476F] text-white ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover}`} value={ujianKelas} onChange={(e) => setUjianKelas(e.target.value)}>
+                <option value="">Pilih Kelas 🏫</option>
+                {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
+              </select>
+            </div>
+
+            {ujianKelas && (
+              <div className="space-y-4">
+                <div className="hidden sm:flex p-4 bg-gray-900 text-white rounded-2xl border-4 border-gray-900 text-lg font-black uppercase tracking-wider shadow-[4px_4px_0px_0px_#EF476F]">
+                   <div className="w-12 text-center">No</div><div className="flex-1 pl-4">Nama Penuh Rakan</div><div className="w-56 text-center">UPSA 📝</div><div className="w-56 text-center">UASA 📝</div>
+                </div>
+
+                {muridDalamKelas.map((murid, idx) => {
+                  const mk = examMarks[murid.id] || { upsa: '', uasa: '' };
+                  const grdUpsa = getGradeInfo(mk.upsa);
+                  const grdUasa = getGradeInfo(mk.uasa);
+
+                  return (
+                    <div key={murid.id} className={`p-4 rounded-2xl bg-white ${TEMA_WARNA.garisan} ${TEMA_WARNA.bayang} hover:-translate-y-1 transition-transform flex flex-col sm:flex-row sm:items-center gap-4`}>
+                      <div className="flex items-center space-x-4 flex-1">
+                        <span className="w-10 h-10 rounded-full border-4 border-gray-900 bg-[#FFD166] text-gray-900 flex items-center justify-center text-lg font-black shadow-[2px_2px_0px_0px_#000]">{idx + 1}</span>
+                        <span className="font-black text-gray-900 text-lg uppercase truncate">{murid.nama}</span>
+                      </div>
+                      <div className="flex gap-4 w-full sm:w-auto">
+                        <div className="flex-1 sm:w-56 bg-[#F4F0EC] border-4 border-gray-900 rounded-xl p-3 shadow-inner">
+                          <label className="text-[10px] font-black text-gray-500 uppercase block mb-2 sm:hidden">Markah UPSA</label>
+                          <div className="flex items-center space-x-3">
+                            <input type="number" min="0" max="100" value={mk.upsa} onChange={(e) => handleExamChange(murid.id, 'upsa', e.target.value)} className={`w-full sm:w-20 p-2 text-center bg-white ${TEMA_WARNA.garisan} rounded-lg focus:ring-4 focus:ring-[#EF476F] outline-none text-xl font-black shadow-[2px_2px_0px_0px_#000]`} />
+                            <span className={`w-12 h-12 flex items-center justify-center rounded-lg font-black text-2xl shadow-[2px_2px_0px_0px_#000] ${grdUpsa.color}`}>{grdUpsa.grade}</span>
+                          </div>
+                        </div>
+                        <div className="flex-1 sm:w-56 bg-[#F4F0EC] border-4 border-gray-900 rounded-xl p-3 shadow-inner">
+                          <label className="text-[10px] font-black text-gray-500 uppercase block mb-2 sm:hidden">Markah UASA</label>
+                          <div className="flex items-center space-x-3">
+                            <input type="number" min="0" max="100" value={mk.uasa} onChange={(e) => handleExamChange(murid.id, 'uasa', e.target.value)} className={`w-full sm:w-20 p-2 text-center bg-white ${TEMA_WARNA.garisan} rounded-lg focus:ring-4 focus:ring-[#EF476F] outline-none text-xl font-black shadow-[2px_2px_0px_0px_#000]`} />
+                            <span className={`w-12 h-12 flex items-center justify-center rounded-lg font-black text-2xl shadow-[2px_2px_0px_0px_#000] ${grdUasa.color}`}>{grdUasa.grade}</span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   );
                 })}
               </div>
+            )}
+          </div>
+        );
+      };
+
+      const renderAnalisaKelas = () => {
+        const muridDalamKelas = muridList.filter(m => m.kelas === selectedKelasReport);
+        const tahunTerpilih = kelasInfo[selectedKelasReport];
+        const silibusTahunIni = SILIBUS_SAINS[tahunTerpilih] || [];
+        const temaUnik = [...new Set(silibusTahunIni.map(t => t.tema))];
+
+        return (
+          <div className={`bg-white rounded-3xl ${TEMA_WARNA.garisan} ${TEMA_WARNA.bayang} p-6 sm:p-8`}>
+             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
+              <div><h3 className="text-2xl sm:text-3xl font-black text-gray-900 uppercase">Analisa Super Matriks ⚡</h3></div>
+              <select className={`w-full sm:w-64 p-4 bg-[#118AB2] text-white ${TEMA_WARNA.garisan} rounded-xl font-black uppercase outline-none ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover}`} value={selectedKelasReport} onChange={(e) => setSelectedKelasReport(e.target.value)}>
+                 <option value="">Pilih Kelas 🏫</option>
+                {senaraiKelas.map(k => <option key={k} value={k}>{k}</option>)}
+              </select>
             </div>
 
-            {/* SEKSYEN 2: PBD */}
-            <div className="mb-12">
-              <h3 className="font-black text-white text-xl mb-4 bg-gray-900 p-3 px-6 rounded-xl inline-block border-4 border-gray-900 shadow-[4px_4px_0px_0px_#06D6A0] uppercase tracking-widest print:shadow-none print:text-gray-900 print:bg-white print:border-b-2">
-                B. Pentaksiran Bilik Darjah (PBD) 🔬
-              </h3>
-              <div className="border-4 border-gray-900 rounded-2xl overflow-hidden shadow-[4px_4px_0px_0px_#000] print:shadow-none print:border-2">
-                <table className="w-full text-left bg-white">
-                  <thead><tr className="bg-[#118AB2] text-white"><th className="p-4 border-b-4 border-r-4 border-gray-900 font-black uppercase text-lg w-2/3">Standard Pembelajaran</th><th className="p-4 border-b-4 border-gray-900 text-center w-1/3 font-black uppercase text-lg">Tahap (TP)</th></tr></thead>
-                  {Object.entries(groupedByTema).map(([tema, tajukList], tIdx) => (
-                    <tbody key={tema} className={`${tIdx !== 0 ? 'border-t-8 border-gray-900' : ''}`}>
-                      <tr className="bg-[#4361EE]"><td colSpan={2} className="p-3 border-b-4 border-gray-900 font-black text-white uppercase text-lg tracking-widest text-center">{tema}</td></tr>
-                      {tajukList.map((tajuk, jIdx) => (
-                        <React.Fragment key={tajuk.id}>
-                          {tajuk.sp.map((sp, idx) => {
-                            const markah = assessments[muridDipilih.id]?.[sp.id] || 'BD';
+            {selectedKelasReport && (
+              <div className={`overflow-x-auto border-4 border-gray-900 rounded-2xl shadow-[4px_4px_0px_0px_#FFD166] bg-[#F4F0EC]`}>
+                <table className="w-full text-left min-w-[900px]">
+                  <thead className="bg-gray-900 text-white">
+                    <tr>
+                      <th rowSpan={2} className="p-4 text-sm font-black uppercase sticky left-0 bg-gray-900 z-10 w-48 border-r-4 border-b-4 border-white">NAMA RAKAN</th>
+                      <th colSpan={2} className="p-2 border-b-4 border-r-4 border-white text-center text-sm font-black text-[#FFD166] uppercase">UJIAN 💯</th>
+                      <th rowSpan={2} className="p-4 text-sm font-black text-center border-r-4 border-white text-[#06D6A0] uppercase">TP<br/>AKHIR</th>
+                      <th colSpan={temaUnik.length} className="p-2 border-b-4 border-white text-center text-sm font-black text-[#EF476F] uppercase">TEMA PBD SAINS 🔬</th>
+                    </tr>
+                    <tr>
+                      <th className="p-3 text-center text-xs font-black border-r-4 border-b-4 border-white uppercase bg-gray-800">UPSA</th>
+                      <th className="p-3 text-center text-xs font-black border-r-4 border-b-4 border-white uppercase bg-gray-800">UASA</th>
+                      {temaUnik.map(tema => (
+                        <th key={tema} title={tema} className="p-3 text-xs font-black text-center border-r-4 border-b-4 border-white uppercase bg-gray-800">{formatTemaHeader(tema)}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y-4 divide-gray-900">
+                    {muridDalamKelas.map((murid, idx) => {
+                      const hasilKeseluruhan = calculateOverallTP(murid.id, tahunTerpilih);
+                      const marks = examMarks[murid.id] || {};
+                      const gUpsa = getGradeInfo(marks.upsa);
+                      const gUasa = getGradeInfo(marks.uasa);
+
+                      return (
+                        <tr key={murid.id} className="hover:bg-white transition-colors bg-[#F4F0EC]">
+                          <td className="p-4 border-r-4 border-gray-900 text-sm font-black text-gray-900 sticky left-0 bg-inherit shadow-[4px_0px_0px_0px_rgba(0,0,0,1)] uppercase">{idx+1}. {murid.nama}</td>
+                          <td className="p-3 border-r-4 border-gray-900 text-center">{marks.upsa !== '' && marks.upsa !== undefined ? <span className="text-sm font-black bg-white px-2 py-1 border-2 border-gray-900 rounded">{marks.upsa} <span className={`ml-1 px-1 rounded border-2 border-gray-900 ${gUpsa.color.split(' ')[0]} text-gray-900`}>{gUpsa.grade}</span></span> : <span className="text-gray-400 font-bold">-</span>}</td>
+                          <td className="p-3 border-r-4 border-gray-900 text-center">{marks.uasa !== '' && marks.uasa !== undefined ? <span className="text-sm font-black bg-white px-2 py-1 border-2 border-gray-900 rounded">{marks.uasa} <span className={`ml-1 px-1 rounded border-2 border-gray-900 ${gUasa.color.split(' ')[0]} text-gray-900`}>{gUasa.grade}</span></span> : <span className="text-gray-400 font-bold">-</span>}</td>
+                          <td className="p-4 border-r-4 border-gray-900 text-center">{hasilKeseluruhan.status === 'dinilai' ? <span className={`px-3 py-2 text-sm font-black rounded-lg border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000] ${hasilKeseluruhan.nilai >= 4 ? 'bg-[#06D6A0]' : 'bg-[#FFD166]'}`}>TP {hasilKeseluruhan.nilai}</span> : <span className={`px-2 py-1 text-xs font-black rounded-md border-2 border-gray-900 ${hasilKeseluruhan.status === 'TH'?'bg-[#EF476F] text-white':'bg-[#F4F0EC]'}`}>{hasilKeseluruhan.status}</span>}</td>
+                          {temaUnik.map((tema, tIdx) => {
+                            const hasilTema = calculateThemeTP(murid.id, tahunTerpilih, tema);
                             return (
-                              <tr key={sp.id} className="border-b-2 border-gray-200 hover:bg-gray-50">
-                                <td className="p-4 border-r-4 border-gray-900 pl-6 text-sm font-bold text-gray-800">
-                                  {idx === 0 && <span className="block font-black text-gray-900 mb-1 text-base bg-yellow-100 p-1 rounded inline-block">{tajuk.tajuk}</span>}<br/>
-                                  <span className="font-black text-[#EF476F] mr-2">{sp.id}</span>{sp.pemerihalan}
-                                </td>
-                                <td className="p-4 text-center align-middle">
-                                  {typeof markah === 'number' 
-                                    ? <span className={`inline-block px-4 py-2 rounded-xl font-black text-lg border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000] print:shadow-none ${markah>=4?'bg-[#06D6A0]':markah===3?'bg-[#4361EE] text-white':'bg-[#FFD166]'}`}>TP {markah}</span> 
-                                    : <span className="text-xs font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">{markah === 'BD' ? 'Belum dinilai' : STATUS_KHAS[markah]}</span>}
-                                </td>
-                              </tr>
+                              <td key={tema} className={`p-3 border-r-4 border-gray-900 text-center ${tIdx % 2 === 0 ? 'bg-white/50' : ''}`}>
+                                {hasilTema.status === 'dinilai' ? <span className={`font-black text-lg ${hasilTema.nilai >= 4 ? 'text-[#06D6A0]' : hasilTema.nilai === 3 ? 'text-[#4361EE]' : 'text-[#EF476F]'}`}>{hasilTema.nilai}</span> : <span className="text-xs font-bold text-gray-400">{hasilTema.status === 'BD' ? '-' : hasilTema.status}</span>}
+                              </td>
                             );
                           })}
-                        </React.Fragment>
-                      ))}
-                    </tbody>
-                  ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
                 </table>
               </div>
+            )}
+          </div>
+        );
+      };
+
+      const renderLaporanIndividu = () => {
+        const muridDipilih = muridList.find(m => m.id === selectedMuridReport);
+        const tahunTerpilih = muridDipilih ? kelasInfo[muridDipilih.kelas] : null;
+        const silibusTerpilih = tahunTerpilih ? SILIBUS_SAINS[tahunTerpilih] : [];
+        const hasilKeseluruhan = muridDipilih ? calculateOverallTP(muridDipilih.id, tahunTerpilih) : {nilai: 0, status:'BD'};
+        const eMarks = muridDipilih ? (examMarks[muridDipilih.id] || {}) : {};
+
+        const groupedByTema = silibusTerpilih.reduce((acc, tajuk) => {
+          if (!acc[tajuk.tema]) acc[tajuk.tema] = [];
+          acc[tajuk.tema].push(tajuk); return acc;
+        }, {});
+
+        const generateKesimpulan = (hasil) => {
+          if (hasil.status === 'TH') return "Wah, rakan kita ini kerap tidak hadir. Semoga cikgu dan ibu bapa dapat berbincang untuk membantunya hadir ke sekolah semula!";
+          if (hasil.status === 'PT') return "Murid ini diberikan pengecualian taksiran. Teruskan menyokong proses pembelajarannya di kelas!";
+          if (hasil.status === 'BD' || hasil.nilai === 0) return "Sabar, rekod penilaian untuk murid ini sedang dalam proses dan belum direkodkan sepenuhnya.";
+          
+          const tp = hasil.nilai;
+          if (tp >= 5) return "Syabas! Anda sangat hebat dan cemerlang bak bintang! 🌟 Teruskan usaha dan bantu rakan-rakan yang lain dalam kelas Sains.";
+          if (tp >= 3) return "Bagus! Anda telah memahami konsep asas Sains dengan baik. Teruskan meneroka dunia sains yang menyeronokkan ini! 🚀";
+          return "Jangan putus asa! Anda sedang belajar. Dengan sedikit lagi usaha dan bimbingan, pasti anda akan jadi saintis yang hebat! 🔬";
+        };
+
+        return (
+          <div className="space-y-6">
+            <div className={`bg-[#F4F0EC] rounded-3xl ${TEMA_WARNA.garisan} p-6 sm:p-8 ${TEMA_WARNA.bayang} flex flex-col sm:flex-row justify-between items-center gap-4 print:hidden`}>
+               <div><h3 className="text-2xl font-black uppercase text-gray-900">Cetak Laporan 🖨️</h3><p className="font-bold text-gray-600">Pilih nama untuk jana laporan A4.</p></div>
+               <select className={`w-full sm:w-72 p-4 bg-[#06D6A0] border-4 border-gray-900 rounded-xl outline-none text-sm font-black uppercase text-gray-900 ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover}`} value={selectedMuridReport} onChange={(e) => setSelectedMuridReport(e.target.value)}>
+                  <option value="">-- Cari Nama --</option>
+                  {senaraiKelas.map(k => (
+                    <optgroup key={k} label={`${k}`}>
+                      {muridList.filter(m => m.kelas === k).map(m => <option key={m.id} value={m.id}>{m.nama}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
             </div>
 
-            {/* KESIMPULAN */}
-             <div className={`border-4 border-gray-900 rounded-3xl p-8 break-inside-avoid shadow-[8px_8px_0px_0px_#000] print:shadow-none print:border-2 ${hasilKeseluruhan.status === 'dinilai' ? 'bg-[#F4F0EC]' : 'bg-gray-100'}`}>
-              <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-6 mb-6">
-                <h3 className="font-black text-gray-900 text-2xl uppercase tracking-wider bg-white p-2 border-2 border-gray-900 inline-block rotate-1">Rumusan Cikgu 💡</h3>
-                <div className="bg-white px-6 py-4 rounded-2xl border-4 border-gray-900 text-center shadow-[4px_4px_0px_0px_#000] print:shadow-none print:border-2 transform -rotate-2">
-                  <p className="text-xs font-black uppercase text-gray-500 mb-1">Keputusan Akhir PBD</p>
-                  {hasilKeseluruhan.status === 'dinilai' ? (
-                     <p className="text-4xl font-black text-[#EF476F]" style={{WebkitTextStroke:'1px black'}}>TP {hasilKeseluruhan.nilai}</p>
-                  ) : (
-                     <p className={`text-2xl font-black text-gray-500`}>{hasilKeseluruhan.status === 'BD' ? '-' : STATUS_KHAS[hasilKeseluruhan.status]}</p>
-                  )}
+            {muridDipilih && (
+              <div className="bg-white rounded-3xl border-4 border-gray-900 p-8 sm:p-12 max-w-4xl mx-auto shadow-[8px_8px_0px_0px_rgba(0,0,0,1)] print:shadow-none print:border-none print:p-0">
+                <div className="text-center border-b-8 border-gray-900 pb-6 mb-8 print:border-b-4 print:border-gray-500">
+                  <h1 className="text-3xl sm:text-5xl font-black uppercase tracking-widest text-gray-900">Kad Laporan Sains</h1>
+                  <h2 className="text-lg sm:text-2xl font-bold text-gray-600 mt-2 uppercase">KSSR Semakan ({tahunTerpilih})</h2>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-10 bg-[#FFD166] p-6 rounded-2xl border-4 border-gray-900 shadow-[4px_4px_0px_0px_#000] print:bg-gray-100 print:shadow-none print:border-2">
+                  <div><p className="text-sm font-black uppercase tracking-widest mb-1 text-gray-700">Nama Penuh Murid</p><p className="font-black text-xl sm:text-2xl text-gray-900 uppercase">{muridDipilih.nama}</p></div>
+                  <div><p className="text-sm font-black uppercase tracking-widest mb-1 text-gray-700">Kelas Semasa</p><p className="font-black text-xl sm:text-2xl text-gray-900 uppercase">{muridDipilih.kelas}</p></div>
+                </div>
+
+                <div className="mb-12 break-inside-avoid">
+                   <h3 className="font-black text-white text-xl mb-4 bg-gray-900 p-3 px-6 rounded-xl inline-block border-4 border-gray-900 shadow-[4px_4px_0px_0px_#EF476F] uppercase tracking-widest print:shadow-none print:text-gray-900 print:bg-white print:border-b-2">A. Peperiksaan 📝</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    {[{ title: 'Ujian Pertengahan (UPSA)', mark: eMarks.upsa }, { title: 'Ujian Akhir (UASA)', mark: eMarks.uasa }].map((exam, i) => {
+                      const gInfo = getGradeInfo(exam.mark);
+                      return (
+                        <div key={i} className="border-4 border-gray-900 rounded-2xl p-6 flex justify-between items-center bg-white shadow-[4px_4px_0px_0px_#000] print:shadow-none print:border-2">
+                          <div>
+                            <p className="text-sm font-black text-gray-500 uppercase">{exam.title}</p>
+                            {exam.mark !== '' && exam.mark !== undefined ? <p className="text-4xl font-black text-gray-900 mt-2">{exam.mark}<span className="text-lg text-gray-400 font-bold"> / 100</span></p> : <p className="text-lg text-gray-400 mt-2 font-bold italic">Tiada Rekod</p>}
+                          </div>
+                          {exam.mark !== '' && exam.mark !== undefined && <div className={`w-20 h-20 flex items-center justify-center rounded-xl border-4 border-gray-900 shadow-[2px_2px_0px_0px_#000] ${gInfo.color.split(' ')[0]} print:border-2 print:shadow-none`}><p className="text-5xl font-black text-gray-900">{gInfo.grade}</p></div>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mb-12">
+                  <h3 className="font-black text-white text-xl mb-4 bg-gray-900 p-3 px-6 rounded-xl inline-block border-4 border-gray-900 shadow-[4px_4px_0px_0px_#06D6A0] uppercase tracking-widest print:shadow-none print:text-gray-900 print:bg-white print:border-b-2">B. Pentaksiran Bilik Darjah 🔬</h3>
+                  <div className="border-4 border-gray-900 rounded-2xl overflow-hidden shadow-[4px_4px_0px_0px_#000] print:shadow-none print:border-2">
+                    <table className="w-full text-left bg-white">
+                      <thead><tr className="bg-[#118AB2] text-white"><th className="p-4 border-b-4 border-r-4 border-gray-900 font-black uppercase text-lg w-2/3">Standard Pembelajaran</th><th className="p-4 border-b-4 border-gray-900 text-center w-1/3 font-black uppercase text-lg">Tahap (TP)</th></tr></thead>
+                      {Object.entries(groupedByTema).map(([tema, tajukList], tIdx) => (
+                        <tbody key={tema} className={`${tIdx !== 0 ? 'border-t-8 border-gray-900' : ''}`}>
+                          <tr className="bg-[#4361EE]"><td colSpan={2} className="p-3 border-b-4 border-gray-900 font-black text-white uppercase text-lg tracking-widest text-center">{tema}</td></tr>
+                          {tajukList.map((tajuk) => (
+                            <React.Fragment key={tajuk.id}>
+                              {tajuk.sp.map((sp, idx) => {
+                                const markah = assessments[muridDipilih.id]?.[sp.id] || 'BD';
+                                return (
+                                  <tr key={sp.id} className="border-b-2 border-gray-200 hover:bg-gray-50">
+                                    <td className="p-4 border-r-4 border-gray-900 pl-6 text-sm font-bold text-gray-800">
+                                      {idx === 0 && <span className="block font-black text-gray-900 mb-1 text-base bg-yellow-100 p-1 rounded inline-block">{tajuk.tajuk}</span>}<br/>
+                                      <span className="font-black text-[#EF476F] mr-2">{sp.id}</span>{sp.pemerihalan}
+                                    </td>
+                                    <td className="p-4 text-center align-middle">
+                                      {typeof markah === 'number' ? <span className={`inline-block px-4 py-2 rounded-xl font-black text-lg border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000] print:shadow-none ${markah>=4?'bg-[#06D6A0]':markah===3?'bg-[#4361EE] text-white':'bg-[#FFD166]'}`}>TP {markah}</span> : <span className="text-xs font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">{markah === 'BD' ? 'Belum dinilai' : STATUS_KHAS[markah]}</span>}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </React.Fragment>
+                          ))}
+                        </tbody>
+                      ))}
+                    </table>
+                  </div>
+                </div>
+
+                 <div className={`border-4 border-gray-900 rounded-3xl p-8 break-inside-avoid shadow-[8px_8px_0px_0px_#000] print:shadow-none print:border-2 ${hasilKeseluruhan.status === 'dinilai' ? 'bg-[#F4F0EC]' : 'bg-gray-100'}`}>
+                  <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-6 mb-6">
+                    <h3 className="font-black text-gray-900 text-2xl uppercase tracking-wider bg-white p-2 border-2 border-gray-900 inline-block rotate-1">Rumusan Cikgu 💡</h3>
+                    <div className="bg-white px-6 py-4 rounded-2xl border-4 border-gray-900 text-center shadow-[4px_4px_0px_0px_#000] print:shadow-none print:border-2 transform -rotate-2">
+                      <p className="text-xs font-black uppercase text-gray-500 mb-1">Keputusan Akhir PBD</p>
+                      {hasilKeseluruhan.status === 'dinilai' ? <p className="text-4xl font-black text-[#EF476F]">TP {hasilKeseluruhan.nilai}</p> : <p className={`text-2xl font-black text-gray-500`}>{hasilKeseluruhan.status === 'BD' ? '-' : STATUS_KHAS[hasilKeseluruhan.status]}</p>}
+                    </div>
+                  </div>
+                  <p className="text-gray-900 leading-relaxed text-lg font-black italic bg-white p-6 rounded-2xl border-2 border-gray-900">"{generateKesimpulan(hasilKeseluruhan)}"</p>
+                  <div className="mt-16 pt-8 flex justify-between">
+                    <div className="text-center w-40 sm:w-64"><div className="border-b-4 border-dashed border-gray-900 h-6 mb-4"></div><p className="text-xs text-gray-900 font-black uppercase">Guru Mata Pelajaran</p></div>
+                    <div className="text-center w-40 sm:w-64"><div className="border-b-4 border-dashed border-gray-900 h-6 mb-4"></div><p className="text-xs text-gray-900 font-black uppercase">Ibubapa / Penjaga</p></div>
+                  </div>
+                </div>
+
+                <div className="mt-12 text-center print:hidden">
+                  <button onClick={() => window.print()} className={`bg-gray-900 text-white font-black text-xl py-5 px-12 rounded-2xl uppercase tracking-widest ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover} ${TEMA_WARNA.bayangAktif} border-4 border-gray-900 inline-flex items-center gap-3`}><FileText size={28}/> Cetak Dokumen Rasmi</button>
                 </div>
               </div>
-              <p className="text-gray-900 leading-relaxed text-lg font-black italic bg-white p-6 rounded-2xl border-2 border-gray-900">
-                "{generateKesimpulan(hasilKeseluruhan)}"
-              </p>
-              
-              <div className="mt-16 pt-8 flex justify-between">
-                <div className="text-center w-40 sm:w-64"><div className="border-b-4 border-dashed border-gray-900 h-6 mb-4"></div><p className="text-xs text-gray-900 font-black uppercase">Guru Mata Pelajaran</p></div>
-                <div className="text-center w-40 sm:w-64"><div className="border-b-4 border-dashed border-gray-900 h-6 mb-4"></div><p className="text-xs text-gray-900 font-black uppercase">Ibubapa / Penjaga</p></div>
+            )}
+          </div>
+        );
+      };
+
+      const Toast = () => showToast ? (
+        <div className="fixed top-24 left-1/2 transform -translate-x-1/2 bg-gray-900 text-white px-6 py-4 rounded-2xl shadow-[4px_4px_0px_0px_#06D6A0] flex items-center z-50 animate-in slide-in-from-top-10 text-lg font-black border-4 border-gray-900"><Sparkles size={24} className="mr-3 text-[#FFD166] animate-pulse" /> {showToast}</div>
+      ) : null;
+
+      return (
+        <React.Fragment>
+          <Toast />
+          <header className="bg-white border-b-4 border-gray-900 sticky top-0 z-30 shadow-[0px_4px_0px_0px_rgba(0,0,0,0.05)] print:hidden">
+            <div className="max-w-[1400px] mx-auto px-4 h-20 flex items-center justify-between">
+              <div className="flex items-center space-x-4">
+                <div className="bg-[#EF476F] p-2.5 rounded-xl border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000] transform -rotate-3 hover:rotate-0 transition-transform"><LayoutDashboard className="text-white" size={24} /></div>
+                <div><h1 className="text-2xl font-black text-gray-900 leading-none uppercase tracking-wide">ZAINUL ARIFFIN <span className="text-2xl">🚀</span></h1><p className="text-xs text-gray-600 font-bold uppercase mt-1 tracking-widest">Sains Sekolah Rendah</p></div>
+              </div>
+              <div className="hidden sm:flex items-center space-x-4">
+                <div className="flex items-center space-x-2 bg-white px-4 py-2 rounded-xl border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000]">
+                  {syncStatus === 'loading' ? <span className="flex items-center text-sm font-black text-yellow-500"><Cloud className="animate-bounce mr-2" size={18}/> MENYIMPAN...</span> : syncStatus === 'synced' ? <span className="flex items-center text-sm font-black text-[#06D6A0]"><CheckCircle className="mr-2" size={18}/> DISIMPAN SELAMAT</span> : <span className="flex items-center text-sm font-black text-[#EF476F]"><CloudOff className="mr-2" size={18}/> {isUrlMissing ? 'GOOGLE SHEET TIADA' : 'RALAT SAMBUNGAN'}</span>}
+                </div>
+                <div className="flex items-center space-x-3 bg-[#FFD166] px-4 py-1.5 rounded-xl border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000]">
+                   <div className="flex flex-col text-right"><span className="text-[10px] font-black uppercase text-gray-600">Akses Dibenarkan</span><span className="text-xs font-bold text-gray-900">{userEmail}</span></div>
+                   <button onClick={handleLogout} title="Log Keluar" className="bg-[#EF476F] text-white rounded-lg p-1.5 border-2 border-gray-900 hover:-translate-y-0.5 active:translate-y-0 transition-transform"><LogOut size={16} /></button>
+                </div>
               </div>
             </div>
+          </header>
 
-            <div className="mt-12 text-center print:hidden">
-              <button onClick={() => window.print()} className={`bg-gray-900 text-white font-black text-xl py-5 px-12 rounded-2xl uppercase tracking-widest ${TEMA_WARNA.bayang} ${TEMA_WARNA.bayangHover} ${TEMA_WARNA.bayangAktif} border-4 border-gray-900 inline-flex items-center gap-3`}>
-                <FileText size={28}/> Cetak Dokumen Rasmi
+          <main className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
+            <div className="hidden sm:flex gap-3 mb-8">
+              {[
+                { id: 'dashboard', icon: PieChart, label: 'Dashboard', c: 'bg-[#FFD166]' },
+                { id: 'urus', icon: Users, label: 'Murid', c: 'bg-[#118AB2]' },
+                { id: 'pengisianPukal', icon: CheckSquare, label: 'Isi TP', c: 'bg-[#06D6A0]' },
+                { id: 'pengisianUjian', icon: Award, label: 'Ujian', c: 'bg-[#EF476F]' },
+                { id: 'analisa', icon: Zap, label: 'Analisa', c: 'bg-[#4361EE]' },
+                { id: 'laporan', icon: FileText, label: 'Laporan', c: 'bg-white' },
+              ].map(tab => (
+                <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex items-center justify-center space-x-2 flex-1 py-4 px-2 rounded-2xl font-black text-sm uppercase tracking-wider transition-all border-4 border-gray-900 ${activeTab === tab.id ? `${tab.c} ${tab.c==='bg-[#4361EE]'||tab.c==='bg-[#EF476F]'||tab.c==='bg-[#118AB2]'?'text-white':'text-gray-900'} shadow-[4px_4px_0px_0px_#000] translate-y-1` : 'bg-white text-gray-500 hover:bg-gray-50 hover:-translate-y-1 hover:shadow-[4px_4px_0px_0px_#000]'}`}>
+                  <tab.icon size={20} /> <span>{tab.label}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="print:m-0">
+              {activeTab === 'dashboard' && renderDashboard()}
+              {activeTab === 'urus' && renderUrusData()}
+              {activeTab === 'pengisianPukal' && renderPengisianPukal()}
+              {activeTab === 'pengisianUjian' && renderPengisianUjian()}
+              {activeTab === 'analisa' && renderAnalisaKelas()}
+              {activeTab === 'laporan' && renderLaporanIndividu()}
+            </div>
+          </main>
+
+          <nav className="sm:hidden fixed bottom-4 left-4 right-4 bg-white border-4 border-gray-900 rounded-3xl flex overflow-x-auto hide-scrollbar p-2 z-40 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] print:hidden">
+            {[
+              { id: 'dashboard', icon: PieChart, label: 'Utama' },
+              { id: 'urus', icon: Users, label: 'Murid' },
+              { id: 'pengisianPukal', icon: CheckSquare, label: 'Isi TP' },
+              { id: 'pengisianUjian', icon: Award, label: 'Ujian' },
+              { id: 'analisa', icon: Zap, label: 'Analisa' },
+              { id: 'laporan', icon: FileText, label: 'Cetak' },
+            ].map(tab => (
+              <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex flex-col items-center justify-center p-3 rounded-2xl min-w-[75px] transition-all flex-shrink-0 ${activeTab === tab.id ? 'bg-[#FFD166] border-2 border-gray-900 text-gray-900 font-black' : 'bg-transparent text-gray-500 font-bold hover:bg-gray-100'}`}>
+                <tab.icon size={22} className={activeTab === tab.id ? 'mb-1 animate-bounce' : 'mb-1 opacity-70'} />
+                <span className="text-[10px] uppercase tracking-wider">{tab.label}</span>
               </button>
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  };
+            ))}
+          </nav>
+        </React.Fragment>
+      );
+    }
 
-  // Toast Overlay
-  const Toast = () => showToast ? (
-    <div className="fixed top-24 left-1/2 transform -translate-x-1/2 bg-gray-900 text-white px-6 py-4 rounded-2xl shadow-[4px_4px_0px_0px_#06D6A0] flex items-center z-50 animate-in slide-in-from-top-10 text-lg font-black border-4 border-gray-900">
-      <Sparkles size={24} className="mr-3 text-[#FFD166] animate-pulse" /> {showToast}
-    </div>
-  ) : null;
-
-  return (
-    <div className="min-h-screen bg-[#FFFDF7] font-sans text-gray-900 pb-24 sm:pb-12" style={{backgroundImage: 'radial-gradient(#E5E7EB 1px, transparent 1px)', backgroundSize: '20px 20px'}}>
-      <Toast />
-      
-      {/* HEADER KOMIK */}
-      <header className="bg-white border-b-4 border-gray-900 sticky top-0 z-30 shadow-[0px_4px_0px_0px_rgba(0,0,0,0.05)] print:hidden">
-        <div className="max-w-[1400px] mx-auto px-4 h-20 flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-            <div className="bg-[#EF476F] p-2.5 rounded-xl border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000] transform -rotate-3 hover:rotate-0 transition-transform"><LayoutDashboard className="text-white" size={24} /></div>
-            <div><h1 className="text-2xl font-black text-gray-900 leading-none uppercase tracking-wide">ZAINUL ARIFFIN <span className="text-2xl">🚀</span></h1><p className="text-xs text-gray-600 font-bold uppercase mt-1 tracking-widest">Sains Sekolah Rendah</p></div>
-          </div>
-          
-          <div className="hidden sm:flex items-center space-x-4">
-            {/* Status Google Sheet */}
-            <div className="flex items-center space-x-2 bg-white px-4 py-2 rounded-xl border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000]">
-              {syncStatus === 'loading' ? <span className="flex items-center text-sm font-black text-yellow-500"><Cloud className="animate-bounce mr-2" size={18}/> MENYIMPAN...</span> :
-               syncStatus === 'synced' ? <span className="flex items-center text-sm font-black text-[#06D6A0]"><CheckCircle className="mr-2" size={18}/> DISIMPAN SELAMAT</span> :
-               <span className="flex items-center text-sm font-black text-[#EF476F]"><CloudOff className="mr-2" size={18}/> {isUrlMissing ? 'GOOGLE SHEET TIADA' : 'RALAT SAMBUNGAN'}</span>}
-            </div>
-            
-            {/* Profil Log Masuk */}
-            <div className="flex items-center space-x-3 bg-[#FFD166] px-4 py-1.5 rounded-xl border-2 border-gray-900 shadow-[2px_2px_0px_0px_#000]">
-               <div className="flex flex-col text-right">
-                 <span className="text-[10px] font-black uppercase text-gray-600">Akses Dibenarkan</span>
-                 <span className="text-xs font-bold text-gray-900">{userEmail}</span>
-               </div>
-               <button onClick={handleLogout} title="Log Keluar" className="bg-[#EF476F] text-white rounded-lg p-1.5 border-2 border-gray-900 hover:-translate-y-0.5 active:translate-y-0 transition-transform">
-                 <LogOut size={16} />
-               </button>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
-        {/* DESKTOP NAV */}
-        <div className="hidden sm:flex gap-3 mb-8">
-          {[
-            { id: 'dashboard', icon: PieChart, label: 'Dashboard', c: 'bg-[#FFD166]' },
-            { id: 'urus', icon: Users, label: 'Murid', c: 'bg-[#118AB2]' },
-            { id: 'pengisianPukal', icon: CheckSquare, label: 'Isi TP', c: 'bg-[#06D6A0]' },
-            { id: 'pengisianUjian', icon: Award, label: 'Ujian', c: 'bg-[#EF476F]' },
-            { id: 'analisa', icon: Zap, label: 'Analisa', c: 'bg-[#4361EE]' },
-            { id: 'laporan', icon: FileText, label: 'Laporan', c: 'bg-white' },
-          ].map(tab => (
-            <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex items-center justify-center space-x-2 flex-1 py-4 px-2 rounded-2xl font-black text-sm uppercase tracking-wider transition-all border-4 border-gray-900 ${activeTab === tab.id ? `${tab.c} ${tab.c==='bg-[#4361EE]'||tab.c==='bg-[#EF476F]'||tab.c==='bg-[#118AB2]'?'text-white':'text-gray-900'} shadow-[4px_4px_0px_0px_#000] translate-y-1` : 'bg-white text-gray-500 hover:bg-gray-50 hover:-translate-y-1 hover:shadow-[4px_4px_0px_0px_#000]'}`}>
-              <tab.icon size={20} /> <span>{tab.label}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="print:m-0">
-          {activeTab === 'dashboard' && renderDashboard()}
-          {activeTab === 'urus' && renderUrusData()}
-          {activeTab === 'pengisianPukal' && renderPengisianPukal()}
-          {activeTab === 'pengisianUjian' && renderPengisianUjian()}
-          {activeTab === 'analisa' && renderAnalisaKelas()}
-          {activeTab === 'laporan' && renderLaporanIndividu()}
-        </div>
-      </main>
-
-      {/* MOBILE NAV (CHUNKY PILLS) */}
-      <nav className="sm:hidden fixed bottom-4 left-4 right-4 bg-white border-4 border-gray-900 rounded-3xl flex overflow-x-auto hide-scrollbar p-2 z-40 shadow-[4px_4px_0px_0px_rgba(0,0,0,1)] print:hidden">
-        {[
-          { id: 'dashboard', icon: PieChart, label: 'Utama' },
-          { id: 'urus', icon: Users, label: 'Murid' },
-          { id: 'pengisianPukal', icon: CheckSquare, label: 'Isi TP' },
-          { id: 'pengisianUjian', icon: Award, label: 'Ujian' },
-          { id: 'analisa', icon: Zap, label: 'Analisa' },
-          { id: 'laporan', icon: FileText, label: 'Cetak' },
-        ].map(tab => (
-          <button key={tab.id} onClick={() => setActiveTab(tab.id)} className={`flex flex-col items-center justify-center p-3 rounded-2xl min-w-[75px] transition-all flex-shrink-0 ${activeTab === tab.id ? 'bg-[#FFD166] border-2 border-gray-900 text-gray-900 font-black' : 'bg-transparent text-gray-500 font-bold hover:bg-gray-100'}`}>
-            <tab.icon size={22} className={activeTab === tab.id ? 'mb-1 animate-bounce' : 'mb-1 opacity-70'} />
-            <span className="text-[10px] uppercase tracking-wider">{tab.label}</span>
-          </button>
-        ))}
-      </nav>
-
-      <style dangerouslySetInnerHTML={{__html: `
-        @media print { 
-          body { background-color: white !important; background-image: none !important; font-family: Arial, sans-serif;} 
-          header, nav, .print\\:hidden { display: none !important; } 
-          main { padding: 0 !important; margin: 0 !important; max-width: 100% !important; } 
-        }
-        .hide-scrollbar::-webkit-scrollbar { display: none; } .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-        input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-      `}} />
-    </div>
-  );
-}
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<PBDReportApp />);
+  </script>
+</body>
+</html>
